@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Link2 } from "lucide-react";
+import { Link2, User } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { findSimilarEmployees } from "@/lib/name-match";
 import type { Employee } from "@/lib/types";
@@ -14,7 +14,7 @@ interface Props {
 /** Shown on a temporary employee's profile: merge it into the registered employee it really is. */
 export function AttachTemporaryBanner({ employee }: Props) {
   const router = useRouter();
-  const [people, setPeople] = useState<{ employeeId: string; name: string }[]>([]);
+  const [people, setPeople] = useState<Employee[]>([]);
   const [targetId, setTargetId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,19 +27,24 @@ export function AttachTemporaryBanner({ employee }: Props) {
         setPeople(
           (json.data as Employee[])
             .filter((e) => !e.isTemporary && e.employeeId !== employee.employeeId)
-            .map((e) => ({ employeeId: e.employeeId, name: e.personal?.fullName || e.employeeId }))
-            .sort((a, b) => a.name.localeCompare(b.name))
+            .sort((a, b) => (a.personal?.fullName || "").localeCompare(b.personal?.fullName || ""))
         );
       })
       .catch(() => {});
   }, [employee.employeeId]);
 
-  const similar = useMemo(() => findSimilarEmployees(employee.personal.fullName, people), [employee.personal.fullName, people]);
+  const options = useMemo(() => people.map((e) => ({ employeeId: e.employeeId, name: e.personal?.fullName || e.employeeId })), [people]);
+  const similar = useMemo(() => findSimilarEmployees(employee.personal.fullName, options), [employee.personal.fullName, options]);
   const target = people.find((p) => p.employeeId === targetId);
 
   const attach = async () => {
     if (!target) return;
-    if (!window.confirm(`Move everything from ${employee.personal.fullName} to ${target.name} (${target.employeeId})? The temporary record will be removed.`)) return;
+    if (
+      !window.confirm(
+        `Move everything from ${employee.personal.fullName} to ${target.personal.fullName} (${target.employeeId})? Login Sheet rows, login records, incentives, attendance, documents, leaves, assets and HR requests all move across. The temporary record will be removed.`
+      )
+    )
+      return;
     setBusy(true);
     setError(null);
     try {
@@ -66,8 +71,9 @@ export function AttachTemporaryBanner({ employee }: Props) {
       <div>
         <div className="text-sm font-bold text-amber-900">Temporary employee</div>
         <p className="text-xs text-amber-800 mt-0.5">
-          This record was created automatically so entries had an owner. Once the real person is registered, attach it to them:
-          their Login Sheet rows, login records and incentives move across and this record is removed. If this record has a login account, the account moves to them too.
+          This record was created automatically so entries had an owner. Once the real person is registered, attach it to them: their
+          Login Sheet rows, monthly login records, incentives, attendance, documents, leave requests, assigned assets and HR requests all
+          move across, and this record is removed. If this record has a login account, the account moves to them too.
         </p>
       </div>
 
@@ -97,7 +103,7 @@ export function AttachTemporaryBanner({ employee }: Props) {
           <option value="">Choose registered employee…</option>
           {people.map((p) => (
             <option key={p.employeeId} value={p.employeeId}>
-              {p.name} ({p.employeeId})
+              {p.personal?.fullName || p.employeeId} ({p.employeeId})
             </option>
           ))}
         </select>
@@ -105,6 +111,38 @@ export function AttachTemporaryBanner({ employee }: Props) {
           Attach
         </Button>
       </div>
+
+      {target && (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-white p-3">
+          {target.personal.passportPhotoUrl || target.personal.avatarUrl ? (
+            <img
+              src={target.personal.passportPhotoUrl || target.personal.avatarUrl}
+              alt={target.personal.fullName}
+              className="w-10 h-10 rounded-full object-cover shrink-0 border border-slate-200"
+            />
+          ) : (
+            <div className="w-10 h-10 rounded-full shrink-0 border border-slate-200 bg-slate-100 flex items-center justify-center text-slate-400">
+              <User className="w-5 h-5" />
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="text-sm font-bold text-slate-900">{target.personal.fullName}</span>
+              <span className="text-xs text-slate-500">({target.employeeId})</span>
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                {target.employment.employmentStatus}
+              </span>
+            </div>
+            <div className="text-xs text-slate-600 mt-0.5">
+              {target.employment.designation} · {target.employment.department} · {target.employment.branch}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              {target.personal.workEmail || target.personal.personalEmail || "No email on file"} · Joined{" "}
+              {target.employment.dateOfJoining ? new Date(target.employment.dateOfJoining).toLocaleDateString() : "—"}
+            </div>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">

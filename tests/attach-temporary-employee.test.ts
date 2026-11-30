@@ -1,12 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
   attachTemporaryEmployee,
+  createAsset,
+  createAttendanceRecord,
+  createDocument,
   createEmployee,
+  createLeaveRequest,
   createLoginSheetEntries,
+  createRequest,
   createTemporaryEmployeeByName,
   createUserAccount,
   deleteAllEmployeeLoginData,
+  getAssets,
+  getAttendanceRecords,
+  getDocuments,
   getEmployeeLogins,
+  getLeaveRequests,
+  getRequests,
+  punchAttendance,
   saveEmployeeLogin,
   ConflictError,
   getEmployees,
@@ -80,6 +91,45 @@ describe("attachTemporaryEmployee", () => {
     await expect(attachTemporaryEmployee(temp.employeeId, real.employeeId, actor)).rejects.toBeInstanceOf(ConflictError);
     expect((await getUserAccountByEmployeeId(temp.employeeId))?.email).toBe("two.a@example.com");
     expect((await getEmployees()).some((e) => e.employeeId === temp.employeeId)).toBe(true);
+  });
+
+  it("moves attendance, documents, leave requests, assets and HR requests to the registered employee", async () => {
+    const temp = await createTemporaryEmployeeByName("Moves Everything", "Delhi", actor);
+    const real = await registeredCopyOf(temp);
+
+    await createAttendanceRecord(
+      { employeeId: temp.employeeId, employeeName: "Moves Everything", date: "2097-05-10", totalWorkingHours: 8, breakDurationMinutes: 60, status: "Present", lateArrival: false, earlyDeparture: false, overtimeHours: 0 },
+      actor
+    );
+    await createDocument({ employeeId: temp.employeeId, employeeName: "Moves Everything", documentType: "PAN", title: "PAN Card", fileUrl: "https://x/pan.pdf", uploadedBy: actor.name, uploadDate: new Date().toISOString(), status: "Pending" }, actor);
+    await createLeaveRequest({ employeeId: temp.employeeId, employeeName: "Moves Everything", department: "Sales", leaveType: "Casual", startDate: "2097-05-01", endDate: "2097-05-01", days: 1, reason: "Personal", status: "Pending" } as any, actor);
+    await createAsset({ assetTag: `LAP-${Date.now()}`, type: "Laptop", model: "X1", serialNumber: "SN1", assignedToEmployeeId: temp.employeeId, assignedToName: "Moves Everything", status: "Assigned" as any }, actor);
+    await createRequest({ employeeId: temp.employeeId, employeeName: "Moves Everything", requestType: "Salary Certificate", subject: "Need certificate", details: "For loan" }, actor);
+
+    const result = await attachTemporaryEmployee(temp.employeeId, real.employeeId, actor);
+    expect(result.attendance).toBe(1);
+    expect(result.documents).toBe(1);
+    expect(result.leaves).toBe(1);
+    expect(result.assets).toBe(1);
+    expect(result.requests).toBe(1);
+
+    expect((await getAttendanceRecords("2097-05-10")).some((a) => a.employeeId === real.employeeId)).toBe(true);
+    expect((await getDocuments(real.employeeId)).length).toBe(1);
+    expect((await getLeaveRequests(real.employeeId)).length).toBe(1);
+    expect((await getAssets()).some((a) => a.assignedToEmployeeId === real.employeeId)).toBe(true);
+    expect((await getRequests(real.employeeId)).length).toBe(1);
+  });
+
+  it("leaves an attendance record behind when the target already has one for that day", async () => {
+    const temp = await createTemporaryEmployeeByName("Same Day Clash", "Delhi", actor);
+    const real = await registeredCopyOf(temp);
+
+    await punchAttendance(real.employeeId, "checkIn", actor);
+    await punchAttendance(temp.employeeId, "checkIn", actor);
+
+    const result = await attachTemporaryEmployee(temp.employeeId, real.employeeId, actor);
+    expect(result.attendance).toBe(0);
+    expect(result.attendanceSkipped).toBe(1);
   });
 
   it("deleteAllEmployeeLoginData removes every month's record and sheet row for that employee only", async () => {

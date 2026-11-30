@@ -624,11 +624,20 @@ export interface AttachTemporaryResult {
   incentives: number;
   /** True when the temporary record's login account was moved onto the registered employee. */
   accountMoved: boolean;
+  attendance: number;
+  /** Attendance records for a day the target already had a record for: left on the temporary side's old date, not moved. */
+  attendanceSkipped: number;
+  documents: number;
+  leaves: number;
+  assets: number;
+  requests: number;
+  onboardingRecords: number;
 }
 
 /**
- * Merges a temporary employee into a registered one: their Login Sheet rows, monthly login records and
- * manual incentives move to the registered employee, and the temporary record is then removed.
+ * Merges a temporary employee into a registered one: their Login Sheet rows, monthly login records,
+ * manual incentives, attendance, documents, leave requests, assigned assets, HR requests and onboarding
+ * records all move to the registered employee, and the temporary record is then removed.
  * A login account on the temporary record is moved to the registered employee. Refuses
  * (ConflictError / ValidationError) when the source is not temporary, both records have a login
  * account, or the source has an incentive already paid in a payroll run.
@@ -734,7 +743,68 @@ export async function attachTemporaryEmployee(
     }
   }
 
-  // 4. The temporary record is no longer needed (nor any placeholder account that was made up for it).
+  // 4. Attendance: re-keyed to the target, unless the target already has a record for that day (the
+  //    deterministic id att-{employeeId}-{date} would otherwise collide) - that one is left behind, orphaned
+  //    with the temporary record, rather than silently overwriting the target's own attendance for that day.
+  const attendanceRows = await query<AttendanceRecord>("attendance", memory.attendance);
+  let attendanceSkipped = 0;
+  for (const rec of attendanceRows) {
+    const newId = `att-${target.employeeId}-${rec.date}`;
+    const clash = await loadForUpdate<AttendanceRecord>("attendance", newId, memory.attendance, (a) => a.id === newId);
+    if (clash) {
+      attendanceSkipped++;
+      continue;
+    }
+    const moved: AttendanceRecord = { ...rec, id: newId, employeeId: target.employeeId, employeeName: targetName };
+    memory.attendance = memory.attendance.filter((a) => a.id !== rec.id);
+    upsertMemory(memory.attendance, (a) => a.id === moved.id, moved);
+    await persist("attendance", moved.id, moved);
+    if (rec.id !== moved.id) await persistDelete("attendance", rec.id);
+  }
+
+  // 5. Documents, leave requests and HR requests: re-keyed in place, ids are unique so nothing collides.
+  const documents = await query<EmployeeDocument>("documents", memory.documents);
+  for (const doc of documents) {
+    const moved: EmployeeDocument = { ...doc, employeeId: target.employeeId, employeeName: targetName };
+    upsertMemory(memory.documents, (d) => d.id === moved.id, moved);
+    await persist("documents", moved.id, moved);
+  }
+
+  const leaves = await query<LeaveRequest>("leaves", memory.leaves);
+  for (const leave of leaves) {
+    const moved: LeaveRequest = { ...leave, employeeId: target.employeeId, employeeName: targetName, department: target.employment.department };
+    upsertMemory(memory.leaves, (l) => l.id === moved.id, moved);
+    await persist("leaves", moved.id, moved);
+  }
+
+  const requests = await query<EmployeeRequestItem>("requests", memory.requests);
+  for (const reqItem of requests) {
+    const moved: EmployeeRequestItem = { ...reqItem, employeeId: target.employeeId, employeeName: targetName, department: target.employment.department };
+    upsertMemory(memory.requests, (r) => r.id === moved.id, moved);
+    await persist("requests", moved.id, moved);
+  }
+
+  // 6. Assets: keyed by assignedToEmployeeId/assignedToName, not employeeId.
+  const assets = isFirestoreConfigured()
+    ? await queryCollectionFromFirestore<AssetRecord>("assets", [{ field: "assignedToEmployeeId", op: "==", value: tempId }])
+    : memory.assets.filter((a) => a.assignedToEmployeeId === tempId);
+  for (const asset of assets) {
+    const moved: AssetRecord = { ...asset, assignedToEmployeeId: target.employeeId, assignedToName: targetName };
+    upsertMemory(memory.assets, (a) => a.assetTag === moved.assetTag, moved);
+    await persist("assets", moved.assetTag, moved);
+  }
+
+  // 7. Onboarding records: optional employeeId field, so queried directly rather than through the generic helper.
+  const onboardingRecords = isFirestoreConfigured()
+    ? await queryCollectionFromFirestore<OnboardingRecord>("onboarding", [{ field: "employeeId", op: "==", value: tempId }])
+    : memory.onboardingRecords.filter((r) => r.employeeId === tempId);
+  for (const rec of onboardingRecords) {
+    const moved: OnboardingRecord = { ...rec, employeeId: target.employeeId };
+    upsertMemory(memory.onboardingRecords, (r) => r.id === moved.id, moved);
+    await persist("onboarding", moved.id, moved);
+  }
+
+  // 8. The temporary record is no longer needed (nor any placeholder account that was made up for it).
   memory.userAccounts = (memory.userAccounts || []).filter((u) => u.employeeId !== tempId);
   memory.employees = memory.employees.filter((e) => e.employeeId !== tempId);
   await persistDelete("employees", temp.employeeId);
@@ -746,7 +816,7 @@ export async function attachTemporaryEmployee(
     action: "EMPLOYEE_UPDATED",
     employeeId: target.employeeId,
     employeeName: targetName,
-    details: `Attached temporary employee ${temp.personal.fullName} (${tempId}) to ${targetName} (${target.employeeId}): moved ${sheetRows.length} login sheet rows, ${loginRecords.length} monthly login records and ${incentives.filter((i) => !i.sourceLoginRecordId).length} incentives${tempAccount ? `, and moved the login account (${tempAccount.email}) onto ${target.employeeId}` : ""}.`,
+    details: `Attached temporary employee ${temp.personal.fullName} (${tempId}) to ${targetName} (${target.employeeId}): moved ${sheetRows.length} login sheet rows, ${loginRecords.length} monthly login records, ${incentives.filter((i) => !i.sourceLoginRecordId).length} incentives, ${attendanceRows.length - attendanceSkipped} attendance records, ${documents.length} documents, ${leaves.length} leave requests, ${assets.length} assets and ${requests.length} HR requests${onboardingRecords.length ? `, and ${onboardingRecords.length} onboarding record(s)` : ""}${tempAccount ? `, and moved the login account (${tempAccount.email}) onto ${target.employeeId}` : ""}${attendanceSkipped ? `. ${attendanceSkipped} attendance record(s) were left behind because ${target.employeeId} already had a record for that day` : ""}.`,
   });
 
   return {
@@ -755,6 +825,13 @@ export async function attachTemporaryEmployee(
     loginRecords: loginRecords.length,
     incentives: incentives.length,
     accountMoved: Boolean(tempAccount),
+    attendance: attendanceRows.length - attendanceSkipped,
+    attendanceSkipped,
+    documents: documents.length,
+    leaves: leaves.length,
+    assets: assets.length,
+    requests: requests.length,
+    onboardingRecords: onboardingRecords.length,
   };
 }
 
