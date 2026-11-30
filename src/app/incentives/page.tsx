@@ -401,7 +401,7 @@ export default function IncentivesPage() {
               Axis Bank (Salary Exempt)
             </div>
             <p className="text-slate-600 text-[11px] leading-relaxed">
-              Axis Bank disbursals are <span className="font-semibold text-rose-800">exempt from the salary cut</span> and earn a direct flat <code className="text-rose-900 font-bold bg-rose-100/80 border border-rose-200 px-1 py-0.5 rounded text-[10px]">₹{policyAxisRate} per ₹1,00,000 (0.2%)</code>.
+              Axis Bank disbursals are <span className="font-semibold text-rose-800">exempt from the salary cut</span> and earn a direct flat <code className="text-rose-900 font-bold bg-rose-100/80 border border-rose-200 px-1 py-0.5 rounded text-[10px]">₹{policyAxisRate} per ₹1,00,000 (0.2%)</code>. If Axis Bank is the only disbursal and exceeds the salary hurdle, the hurdle is subtracted first.
             </p>
           </div>
 
@@ -652,6 +652,11 @@ export default function IncentivesPage() {
                         <div className="text-base font-bold text-emerald-600 font-mono">
                           ₹{i.incentiveAmount.toLocaleString("en-IN")}
                         </div>
+                        {b && (
+                          <div className="text-[10px] text-slate-500">
+                            Salary: ₹{b.monthlySalary.toLocaleString("en-IN")}
+                          </div>
+                        )}
                         {i.incentiveAmount === 0 && (
                           <span className="text-[10px] text-slate-400">₹0 Hurdle not met</span>
                         )}
@@ -738,17 +743,33 @@ export default function IncentivesPage() {
                     <div className="text-xs font-bold text-rose-900 flex items-center justify-between">
                       <span className="flex items-center gap-1.5">
                         <span className="w-4 h-4 rounded-full bg-rose-700 text-white flex items-center justify-center text-[10px]">1</span>
-                        Axis Bank Incentive (Salary Deductions Exempt)
+                        {b.axisHurdleApplied ? "Axis Bank Incentive (Only Disbursal, Hurdle Applied)" : "Axis Bank Incentive (Salary Deductions Exempt)"}
                       </span>
-                      <span className="text-[11px] font-semibold text-rose-700">Rate: ₹200 / ₹1,00,000</span>
+                      <span className="text-[11px] font-semibold text-rose-700">Rate: ₹{b.axisRatePerLakh} / ₹1,00,000</span>
                     </div>
                     <div className="text-xs text-slate-600 flex justify-between">
                       <span>Total Axis Bank Disbursal:</span>
                       <span className="font-mono font-bold text-slate-900">₹{b.totalAxisDisbursal.toLocaleString("en-IN")}</span>
                     </div>
-                    <div className="text-xs text-slate-500 italic">
-                      Axis Bank disbursals are evaluated directly without salary deduction.
-                    </div>
+                    {b.axisHurdleApplied ? (
+                      <>
+                        <div className="text-xs text-slate-600 flex justify-between">
+                          <span>Salary Hurdle (₹{b.monthlySalary.toLocaleString("en-IN")} × {b.monthlySalary > 0 ? Math.round(b.salaryHurdle / b.monthlySalary) : 0}):</span>
+                          <span className="font-bold text-rose-600 font-mono">- ₹{b.salaryHurdle.toLocaleString("en-IN")}</span>
+                        </div>
+                        <div className="text-xs text-slate-600 flex justify-between">
+                          <span>Axis Bank Balance after Salary Cut:</span>
+                          <span className="font-mono font-bold text-slate-900">₹{b.eligibleAxisDisbursal.toLocaleString("en-IN")}</span>
+                        </div>
+                        <div className="text-xs text-slate-500 italic">
+                          Axis Bank is the only disbursal and exceeds the salary hurdle, so the hurdle is subtracted before the Axis rate is applied.
+                        </div>
+                      </>
+                    ) : (
+                      <div className="text-xs text-slate-500 italic">
+                        Axis Bank disbursals are evaluated directly without salary deduction.
+                      </div>
+                    )}
                     <div className="text-xs text-slate-900 font-semibold flex justify-between pt-1 border-t border-rose-200">
                       <span>Axis Bank Incentive Earned:</span>
                       <span className="font-bold font-mono text-emerald-700">
@@ -813,6 +834,9 @@ export default function IncentivesPage() {
                       </span>
                       <p className="text-[11px] text-emerald-700 mt-0.5">
                         Axis Bank (+₹{b.axisIncentive.toLocaleString("en-IN")}) + Other Banks (+₹{b.slabIncentive.toLocaleString("en-IN")})
+                      </p>
+                      <p className="text-[11px] text-emerald-700 mt-0.5">
+                        Monthly Salary: <span className="font-mono font-semibold">₹{b.monthlySalary.toLocaleString("en-IN")}</span>
                       </p>
                     </div>
                     <div className="text-2xl font-bold font-mono text-emerald-800">

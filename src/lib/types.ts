@@ -542,7 +542,8 @@ export interface IncentiveCalculationBreakdown {
   totalDisbursal: number;
   isEligible: boolean; // totalIncentive > 0
   totalAxisDisbursal: number;
-  eligibleAxisDisbursal: number; // Disbursal from Axis Bank (exempt from salary deduction)
+  eligibleAxisDisbursal: number; // Axis Bank disbursal paid at the Axis rate (after the hurdle when axisHurdleApplied)
+  axisHurdleApplied?: boolean; // Axis was the only disbursal and exceeded the hurdle, so the hurdle was subtracted from it
   axisRatePerLakh: number; // 200 rs per 1,00,000
   axisIncentive: number;
   otherBanksDisbursal: number; // Disbursal from other banks apart from Axis Bank

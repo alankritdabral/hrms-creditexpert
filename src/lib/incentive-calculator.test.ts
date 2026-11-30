@@ -17,6 +17,42 @@ describe("calculateDisbursalIncentive", () => {
     expect(r.slabBracket).toBe("No Other Banks");
   });
 
+  it("subtracts the hurdle when Axis is the only disbursal and exceeds it", () => {
+    const r = calculateDisbursalIncentive({
+      monthlySalary: 15000,
+      totalDisbursal: 20 * L,
+      axisBankDisbursal: 20 * L,
+      otherBanksDisbursal: 0,
+    });
+    expect(r.axisHurdleApplied).toBe(true);
+    expect(r.eligibleAxisDisbursal).toBe(5 * L);
+    expect(r.axisIncentive).toBe(1000);
+    expect(r.totalIncentive).toBe(1000);
+  });
+
+  it("keeps Axis exempt when it is the only disbursal but not above the hurdle", () => {
+    const r = calculateDisbursalIncentive({
+      monthlySalary: 15000,
+      totalDisbursal: 15 * L,
+      axisBankDisbursal: 15 * L,
+      otherBanksDisbursal: 0,
+    });
+    expect(r.axisHurdleApplied).toBe(false);
+    expect(r.axisIncentive).toBe(3000);
+  });
+
+  it("keeps Axis exempt when other banks also disbursed", () => {
+    const r = calculateDisbursalIncentive({
+      monthlySalary: 15000,
+      totalDisbursal: 21 * L,
+      axisBankDisbursal: 20 * L,
+      otherBanksDisbursal: 1 * L,
+    });
+    expect(r.axisHurdleApplied).toBe(false);
+    expect(r.axisIncentive).toBe(4000);
+    expect(r.slabIncentive).toBe(0);
+  });
+
   it("pays nothing on other banks below the salary hurdle", () => {
     const r = calculateDisbursalIncentive({
       monthlySalary: 15000,

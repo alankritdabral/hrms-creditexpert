@@ -39,6 +39,8 @@ export const DEFAULT_DISBURSAL_SLABS: DisbursalSlabConfig[] = [
  * Rules:
  * 1. Axis Bank Disbursal is kept APART from the salary deduction:
  *    Axis Bank incentive rate is flat ₹200 per ₹1,00,000 (0.2%) on total Axis disbursals.
+ *    Exception: when Axis Bank is the ONLY disbursal (no other banks) and it exceeds the
+ *    salary hurdle, the hurdle is subtracted from it and the Axis rate is paid on the rest.
  * 2. Monthly Salary Hurdle = Monthly Salary * hurdleMultiplier (default 100x).
  *    The salary hurdle is subtracted strictly from OTHER BANKS disbursals (apart from Axis Bank):
  *    otherBanksAfterSalary = max(0, otherBanksDisbursal - salaryHurdle)
@@ -83,11 +85,15 @@ export function calculateDisbursalIncentive({
     safeAxisDisbursal + safeOtherDisbursal
   );
 
-  // 1. Axis Bank Incentive (Separated / Protected from salary cut)
-  const axisIncentive = Math.round((safeAxisDisbursal / 100000) * safeAxisRate);
+  const salaryHurdle = safeSalary * safeHurdleMultiplier;
+
+  // 1. Axis Bank Incentive. Protected from the salary cut, unless Axis is the only
+  //    disbursal and exceeds the hurdle: then the hurdle comes off the Axis amount.
+  const axisHurdleApplied = safeOtherDisbursal === 0 && salaryHurdle > 0 && safeAxisDisbursal > salaryHurdle;
+  const eligibleAxisDisbursal = axisHurdleApplied ? safeAxisDisbursal - salaryHurdle : safeAxisDisbursal;
+  const axisIncentive = Math.round((eligibleAxisDisbursal / 100000) * safeAxisRate);
 
   // 2. Salary Hurdle on Other Banks
-  const salaryHurdle = safeSalary * safeHurdleMultiplier;
   const disbursalAfterSalary = Math.max(0, safeOtherDisbursal - salaryHurdle);
   const remainingDisbursalForSlabs = disbursalAfterSalary;
 
@@ -121,7 +127,8 @@ export function calculateDisbursalIncentive({
     totalDisbursal: safeTotalDisbursal,
     isEligible,
     totalAxisDisbursal: safeAxisDisbursal,
-    eligibleAxisDisbursal: safeAxisDisbursal,
+    eligibleAxisDisbursal,
+    axisHurdleApplied,
     axisRatePerLakh: safeAxisRate,
     axisIncentive,
     otherBanksDisbursal: safeOtherDisbursal,
