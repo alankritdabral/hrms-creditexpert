@@ -2,14 +2,14 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { Logo } from "@/components/Logo";
 import { PayrollRun, PayrollStatus, PayrollItemSnapshot } from "@/lib/types";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { useAuth } from "@/lib/auth-context";
-import { numberToIndianCurrencyWords, nextPayrollStatus, attendanceImpact, runAttendanceImpact } from "@/lib/payroll-engine";
+import { nextPayrollStatus, attendanceImpact, runAttendanceImpact } from "@/lib/payroll-engine";
 import { AttendanceImpactSummary } from "@/components/payroll/AttendanceImpactSummary";
+import { PayslipVoucher } from "@/components/payroll/PayslipVoucher";
 import {
   CircleDollarSign,
   Play,
@@ -19,7 +19,6 @@ import {
   CheckCheck,
   ShieldAlert,
   Building2,
-  Printer,
   Eye,
   AlertCircle,
 } from "lucide-react";
@@ -483,183 +482,14 @@ export default function PayrollPage() {
         maxWidth="2xl"
       >
         {activePayslipItem && (
-          <div className="space-y-6 text-xs text-slate-200">
-            {/* Header info */}
-            <div className="p-4 sm:p-5 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
-                <div className="flex items-center gap-3">
-                  <div className="relative h-10 w-auto flex items-center bg-[#2E2E2E] px-2 py-1 rounded-lg border border-[#FFB380]/20">
-                    <Logo size="sm" tone="dark" />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-white text-sm tracking-tight">AMORTAS</h3>
-                    <p className="text-[10px] text-[#FFB380]">HR & Payroll Division • Corporate HQ</p>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <span className="text-[10px] text-slate-500 font-mono">PAYSLIP FOR</span>
-                  <p className="font-bold text-white text-sm">{selectedRun?.periodLabel}</p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11px]">
-                <div>
-                  <span className="text-slate-500 block">Employee Name</span>
-                  <span className="font-semibold text-white">{activePayslipItem.employeeName}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">Employee ID</span>
-                  <span className="font-mono text-brand-400">{activePayslipItem.employeeId}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">Designation</span>
-                  <span className="text-slate-300">{activePayslipItem.designation}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">Department</span>
-                  <span className="text-slate-300">{activePayslipItem.department}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">Bank Account</span>
-                  <span className="font-mono text-slate-300">{activePayslipItem.bankAccountMasked}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">IFSC Code</span>
-                  <span className="font-mono text-slate-300">{activePayslipItem.ifscCode}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">PAN (Masked)</span>
-                  <span className="font-mono text-slate-300">{activePayslipItem.panMasked}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">LOP Days</span>
-                  <span className="text-slate-300">{activePayslipItem.lopDays} days</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Earnings & Deductions Split */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Earnings */}
-              <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
-                <span className="text-xs font-semibold text-emerald-400 uppercase tracking-wider block border-b border-slate-800 pb-1.5">
-                  Earnings
-                </span>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Basic Salary</span>
-                  <span className="font-mono text-white">₹{activePayslipItem.basic.toLocaleString("en-IN")}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">House Rent Allowance (HRA)</span>
-                  <span className="font-mono text-white">₹{activePayslipItem.hra.toLocaleString("en-IN")}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Special & Other Allowances</span>
-                  <span className="font-mono text-white">
-                    ₹{activePayslipItem.otherAllowance.toLocaleString("en-IN")}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Approved Incentives</span>
-                  <span className="font-mono text-emerald-400">
-                    +₹{activePayslipItem.incentive.toLocaleString("en-IN")}
-                  </span>
-                </div>
-                {activePayslipItem.overtime > 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Overtime Payout</span>
-                    <span className="font-mono text-emerald-400">+₹{activePayslipItem.overtime}</span>
-                  </div>
-                )}
-                <div className="flex justify-between pt-2 border-t border-slate-800 font-bold">
-                  <span className="text-white">Gross Earnings</span>
-                  <span className="font-mono text-emerald-400">
-                    ₹{activePayslipItem.grossEarnings.toLocaleString("en-IN")}
-                  </span>
-                </div>
-              </div>
-
-              {/* Deductions */}
-              <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
-                <span className="text-xs font-semibold text-rose-400 uppercase tracking-wider block border-b border-slate-800 pb-1.5">
-                  Deductions
-                </span>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Employee PF</span>
-                  <span className="font-mono text-rose-400">-₹{activePayslipItem.employeePf}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Professional Tax (PT)</span>
-                  <span className="font-mono text-rose-400">-₹{activePayslipItem.professionalTax}</span>
-                </div>
-                {attendanceImpact(activePayslipItem).absentAmount > 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Absent ({attendanceImpact(activePayslipItem).absentDays} days)</span>
-                    <span className="font-mono text-rose-400">-₹{attendanceImpact(activePayslipItem).absentAmount}</span>
-                  </div>
-                )}
-                {attendanceImpact(activePayslipItem).leaveAmount > 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Leave ({attendanceImpact(activePayslipItem).leaveDays} days)</span>
-                    <span className="font-mono text-rose-400">-₹{attendanceImpact(activePayslipItem).leaveAmount}</span>
-                  </div>
-                )}
-                {attendanceImpact(activePayslipItem).halfDayAmount > 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Half day ({attendanceImpact(activePayslipItem).halfDayCount} × 0.5 day)</span>
-                    <span className="font-mono text-rose-400">-₹{attendanceImpact(activePayslipItem).halfDayAmount}</span>
-                  </div>
-                )}
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Other Deductions</span>
-                  <span className="font-mono text-rose-400">-₹{activePayslipItem.otherDeductions}</span>
-                </div>
-                <div className="flex justify-between pt-2 border-t border-slate-800 font-bold">
-                  <span className="text-white">Total Deductions</span>
-                  <span className="font-mono text-rose-400">
-                    -₹{activePayslipItem.totalDeductions.toLocaleString("en-IN")}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <AttendanceImpactSummary impact={attendanceImpact(activePayslipItem)} tone="dark" />
-
-            {/* Net Salary in Words */}
-            <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-950/40 via-slate-900 to-slate-900 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <span className="text-[10px] text-slate-400 uppercase tracking-wider block">
-                  Net Salary Payable
-                </span>
-                <span className="text-xl font-bold text-emerald-400 font-mono">
-                  ₹{activePayslipItem.netSalary.toLocaleString("en-IN")}
-                </span>
-                <p className="text-[11px] text-slate-400 mt-0.5 italic">
-                  {numberToIndianCurrencyWords(activePayslipItem.netSalary)}
-                </p>
-              </div>
-              <div className="text-right">
-                <span className="text-[10px] text-slate-500 block">Employer PF (Non-deducted)</span>
-                <span className="text-slate-300 font-mono">₹{activePayslipItem.employerPf}</span>
-              </div>
-            </div>
-
-            {/* Payslip Modal Actions */}
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-slate-800">
-              <Button
-                variant="outline"
-                size="sm"
-                icon={<Printer className="w-4 h-4" />}
-                onClick={() => window.print()}
-                className="w-full sm:w-auto justify-center"
-              >
-                Print / Save PDF
-              </Button>
-              <Button size="sm" onClick={() => setActivePayslipItem(null)} className="w-full sm:w-auto justify-center">
-                Close
-              </Button>
-            </div>
-          </div>
+          <PayslipVoucher
+            item={activePayslipItem}
+            periodLabel={selectedRun?.periodLabel}
+            month={selectedRun?.month}
+            status={selectedRun?.status}
+            tone="dark"
+            onClose={() => setActivePayslipItem(null)}
+          />
         )}
       </Modal>
     </div>
