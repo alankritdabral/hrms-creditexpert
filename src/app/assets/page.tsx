@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { AssetRecord, Employee, AssetStatus } from "@/lib/types";
+import { AssetRecord, Employee, AssetStatus, isActiveEmployee } from "@/lib/types";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -50,7 +50,7 @@ export default function AssetsPage() {
         fetch("/api/employees").then((r) => r.json()),
       ]);
       if (astRes.success) setAssets(astRes.data);
-      if (empRes.success) setEmployees(empRes.data);
+      if (empRes.success) setEmployees((empRes.data as Employee[]).filter(isActiveEmployee));
     } catch (e) {
       console.error(e);
     } finally {

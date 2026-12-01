@@ -296,6 +296,12 @@ export default function PayslipsPage() {
                     <span className="font-mono text-rose-600 font-medium">-₹{attendanceImpact(activeItem).absentAmount}</span>
                   </div>
                 )}
+                {attendanceImpact(activeItem).leaveAmount > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">Leave ({attendanceImpact(activeItem).leaveDays} days)</span>
+                    <span className="font-mono text-rose-600 font-medium">-₹{attendanceImpact(activeItem).leaveAmount}</span>
+                  </div>
+                )}
                 {attendanceImpact(activeItem).halfDayAmount > 0 && (
                   <div className="flex justify-between">
                     <span className="text-slate-600">Half day ({attendanceImpact(activeItem).halfDayCount} × 0.5 day)</span>

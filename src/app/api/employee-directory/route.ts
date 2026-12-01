@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getEmployees } from "@/lib/db/db-adapter";
+import { isActiveEmployee } from "@/lib/types";
 import { authenticateRequest, authFailureResponse } from "@/lib/api-auth";
 import { hasPermission } from "@/lib/permissions";
 
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const people: { employeeId: string; name: string; department?: string; branch?: string; isTemporary?: boolean }[] = (await getEmployees()).map((e) => ({
+    const people: { employeeId: string; name: string; department?: string; branch?: string; isTemporary?: boolean }[] = (await getEmployees()).filter(isActiveEmployee).map((e) => ({
       employeeId: e.employeeId,
       name: e.personal?.fullName || e.employeeId,
       department: e.employment?.department,

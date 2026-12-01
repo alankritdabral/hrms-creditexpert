@@ -13,7 +13,7 @@ export function AttendanceImpactSummary({
   tone?: "light" | "dark";
   title?: string;
 }) {
-  if (impact.totalAmount <= 0 && impact.absentDays <= 0 && impact.halfDayCount <= 0) return null;
+  if (impact.totalAmount <= 0 && impact.absentDays <= 0 && impact.leaveDays <= 0 && impact.halfDayCount <= 0) return null;
   const dark = tone === "dark";
   const box = dark ? "bg-slate-900 border-slate-800" : "bg-amber-50/60 border-amber-200";
   const head = dark ? "text-amber-400" : "text-amber-800";
@@ -28,6 +28,10 @@ export function AttendanceImpactSummary({
       <div className="flex justify-between">
         <span className={label}>Absent ({days(impact.absentDays)})</span>
         <span className={`font-mono font-medium ${amount}`}>-{rupees(impact.absentAmount)}</span>
+      </div>
+      <div className="flex justify-between">
+        <span className={label}>Leave ({days(impact.leaveDays)})</span>
+        <span className={`font-mono font-medium ${amount}`}>-{rupees(impact.leaveAmount)}</span>
       </div>
       <div className="flex justify-between">
         <span className={label}>

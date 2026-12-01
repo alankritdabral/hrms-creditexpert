@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Link2, User } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { findSimilarEmployees } from "@/lib/name-match";
-import type { Employee } from "@/lib/types";
+import { isActiveEmployee, type Employee } from "@/lib/types";
 
 interface Props {
   employee: Employee;
@@ -26,7 +26,7 @@ export function AttachTemporaryBanner({ employee }: Props) {
         if (!json.success || !Array.isArray(json.data)) return;
         setPeople(
           (json.data as Employee[])
-            .filter((e) => !e.isTemporary && e.employeeId !== employee.employeeId)
+            .filter((e) => !e.isTemporary && e.employeeId !== employee.employeeId && isActiveEmployee(e))
             .sort((a, b) => (a.personal?.fullName || "").localeCompare(b.personal?.fullName || ""))
         );
       })

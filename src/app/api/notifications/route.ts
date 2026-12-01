@@ -13,6 +13,7 @@ import {
   getHolidays,
 } from "@/lib/db/db-adapter";
 import { getISTDateString } from "@/lib/attendance/ist-time";
+import { isActiveEmployee } from "@/lib/types";
 
 export interface NotificationItem {
   id: string;
@@ -68,9 +69,7 @@ export async function GET(req: NextRequest) {
       getHolidays("All"),
     ]);
 
-    const activeEmployeesCount = employees.filter(
-      (e) => !["Exited", "Terminated", "Resigned"].includes(e.employment?.employmentStatus)
-    ).length;
+    const activeEmployeesCount = employees.filter(isActiveEmployee).length;
 
     const activeOnboardingCount = onboarding.filter(
       (o) => o.status !== "Completed" && o.status !== "Rejected"

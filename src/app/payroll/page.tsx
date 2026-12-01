@@ -341,6 +341,7 @@ export default function PayrollPage() {
                     <th className="pb-3 font-medium">PF</th>
                     <th className="pb-3 font-medium">PT</th>
                     <th className="pb-3 font-medium">Absent</th>
+                    <th className="pb-3 font-medium">Leave</th>
                     <th className="pb-3 font-medium">Half day</th>
                     <th className="pb-3 font-medium font-bold text-white">Net Pay</th>
                     <th className="pb-3 font-medium text-right">Payslip</th>
@@ -368,6 +369,11 @@ export default function PayrollPage() {
                       <td className="py-3 text-rose-400">
                         {attendanceImpact(item).absentAmount > 0
                           ? `-₹${attendanceImpact(item).absentAmount} (${attendanceImpact(item).absentDays}d)`
+                          : "₹0"}
+                      </td>
+                      <td className="py-3 text-rose-400">
+                        {attendanceImpact(item).leaveAmount > 0
+                          ? `-₹${attendanceImpact(item).leaveAmount} (${attendanceImpact(item).leaveDays}d)`
                           : "₹0"}
                       </td>
                       <td className="py-3 text-rose-400">
@@ -590,6 +596,12 @@ export default function PayrollPage() {
                   <div className="flex justify-between">
                     <span className="text-slate-400">Absent ({attendanceImpact(activePayslipItem).absentDays} days)</span>
                     <span className="font-mono text-rose-400">-₹{attendanceImpact(activePayslipItem).absentAmount}</span>
+                  </div>
+                )}
+                {attendanceImpact(activePayslipItem).leaveAmount > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Leave ({attendanceImpact(activePayslipItem).leaveDays} days)</span>
+                    <span className="font-mono text-rose-400">-₹{attendanceImpact(activePayslipItem).leaveAmount}</span>
                   </div>
                 )}
                 {attendanceImpact(activePayslipItem).halfDayAmount > 0 && (

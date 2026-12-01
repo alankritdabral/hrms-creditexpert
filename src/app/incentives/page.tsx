@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { IncentiveScheme, EmployeeIncentiveRecord, Employee } from "@/lib/types";
+import { IncentiveScheme, EmployeeIncentiveRecord, Employee, isActiveEmployee } from "@/lib/types";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -91,9 +91,10 @@ export default function IncentivesPage() {
         }
       }
       if (empRes.success && empRes.data) {
-        setEmployees(empRes.data);
-        if (empRes.data.length > 0 && !addEmployeeId) {
-          setAddEmployeeId(empRes.data[0].employeeId);
+        const active = (empRes.data as Employee[]).filter(isActiveEmployee);
+        setEmployees(active);
+        if (active.length > 0 && !addEmployeeId) {
+          setAddEmployeeId(active[0].employeeId);
         }
       }
     } catch (e) {
