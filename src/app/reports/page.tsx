@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Employee, AttendanceRecord, PayrollRun, AttendancePolicy } from "@/lib/types";
+import { Employee, AttendanceRecord, PayrollRun, AttendancePolicy, isActiveEmployee } from "@/lib/types";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { formatISTTime12, getISTDateString } from "@/lib/attendance/ist-time";
@@ -38,7 +38,7 @@ export default function ReportsPage() {
           fetch("/api/payroll").then((r) => r.json()),
           fetch("/api/policy").then((r) => r.json()),
         ]);
-        if (empRes.success) setEmployees(empRes.data);
+        if (empRes.success) setEmployees((empRes.data as Employee[]).filter(isActiveEmployee));
         if (attRes.success) setAttendance(attRes.data);
         if (payRes.success) setPayrollRuns(payRes.data);
         if (polRes.success) setPolicy(polRes.data);
@@ -112,6 +112,8 @@ export default function ReportsPage() {
       ProfessionalTax: i.professionalTax,
       AbsentDays: attendanceImpact(i).absentDays,
       AbsentAmount: attendanceImpact(i).absentAmount,
+      LeaveDays: attendanceImpact(i).leaveDays,
+      LeaveAmount: attendanceImpact(i).leaveAmount,
       HalfDayCount: attendanceImpact(i).halfDayCount,
       HalfDayAmount: attendanceImpact(i).halfDayAmount,
       AttendanceDeductionTotal: attendanceImpact(i).totalAmount,
@@ -340,6 +342,7 @@ export default function ReportsPage() {
                     <th className="pb-3 font-medium">Employer PF</th>
                     <th className="pb-3 font-medium">Professional Tax</th>
                     <th className="pb-3 font-medium">Absent</th>
+                    <th className="pb-3 font-medium">Leave</th>
                     <th className="pb-3 font-medium">Half day</th>
                     <th className="pb-3 font-medium text-right font-bold text-white">Net Payout</th>
                   </tr>
@@ -353,6 +356,7 @@ export default function ReportsPage() {
                       <td className="py-2.5 text-brand-400">₹{i.employerPf}</td>
                       <td className="py-2.5 text-rose-400">₹{i.professionalTax}</td>
                       <td className="py-2.5 text-rose-400">₹{attendanceImpact(i).absentAmount}</td>
+                      <td className="py-2.5 text-rose-400">₹{attendanceImpact(i).leaveAmount}</td>
                       <td className="py-2.5 text-rose-400">₹{attendanceImpact(i).halfDayAmount}</td>
                       <td className="py-2.5 text-right font-bold text-emerald-400 font-mono">
                         ₹{i.netSalary.toLocaleString("en-IN")}

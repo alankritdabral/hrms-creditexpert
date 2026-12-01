@@ -1,4 +1,5 @@
 import { SalaryComponent, PayrollItemSnapshot, Employee, AttendanceRecord, EmployeeIncentiveRecord, PayrollStatus } from "./types";
+import { isSundayDate } from "./attendance/ist-time";
 
 /** Payroll runs move strictly forward through these stages. */
 export const PAYROLL_SEQUENCE: PayrollStatus[] = [
@@ -189,36 +190,64 @@ export function calculateEmployeePayrollSnapshot({
   employee,
   attendanceRecords,
   approvedIncentives,
+  month,
+  holidayDates = new Set<string>(),
   bonus = 0,
   otherDeductions = 0,
 }: {
   employee: Employee;
   attendanceRecords: AttendanceRecord[];
   approvedIncentives: EmployeeIncentiveRecord[];
+  /** Payroll period, "YYYY-MM" — used to walk every calendar day of the month being run. */
+  month: string;
+  /** This employee's branch holiday dates ("YYYY-MM-DD") that fall within `month`. */
+  holidayDates?: Set<string>;
   bonus?: number;
   otherDeductions?: number;
 }): PayrollItemSnapshot {
   const salary = employee.currentSalary;
-  
-  // Attendance-related loss of pay: a full day for each absence, half a day for each (automatic or manual) Half Day
-  const absentDays = attendanceRecords.filter((a) => a.status === "Absent").length;
-  const halfDayCount = attendanceRecords.filter((a) => a.status === "Half Day").length;
-  const perDayGross = Math.round((salary.grossSalary || salary.basic) / 30);
+  const fullGross = salary.grossSalary || salary.basic;
+
+  // Walk every calendar day of the month and pay only for days actually worked (or approved
+  // paid days off): a Sunday or branch holiday is always paid regardless of any record; any
+  // other day needs an attendance record — Present/Late/Early Leave/Work From Home/manually
+  // marked Weekend or Holiday earn a full day, Half Day earns half, and Absent, approved Leave,
+  // or simply no record at all earn nothing (counted as an unexplained absence).
+  const recordByDate = new Map(attendanceRecords.map((a) => [a.date, a]));
+  const [y, m] = month.split("-").map(Number);
+  const daysInMonth = new Date(y, m, 0).getDate();
+
+  let halfDayCount = 0;
+  let absentDays = 0;
+  let leaveDays = 0;
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const date = `${month}-${String(day).padStart(2, "0")}`;
+    if (isSundayDate(date) || holidayDates.has(date)) continue;
+    const status = recordByDate.get(date)?.status;
+    if (status === "Half Day") halfDayCount++;
+    else if (status === "Absent" || !status) absentDays++;
+    else if (status === "Leave") leaveDays++;
+  }
+
+  const perDayGross = Math.round(fullGross / daysInMonth);
   const absentAmount = absentDays * perDayGross;
+  const leaveAmount = leaveDays * perDayGross;
   const halfDayAmount = Math.round(halfDayCount * 0.5 * perDayGross);
-  const lopDays = absentDays + halfDayCount * 0.5;
-  const lopAmount = absentAmount + halfDayAmount;
+  const lopDays = absentDays + leaveDays + halfDayCount * 0.5;
+  const lopAmount = absentAmount + leaveAmount + halfDayAmount;
 
   // Calculate Overtime hours
   const totalOvertimeHours = attendanceRecords.reduce((acc, curr) => acc + (curr.overtimeHours || 0), 0);
-  const hourlyRate = Math.round((salary.grossSalary || salary.basic) / 200); // 25 days * 8 hrs
+  const hourlyRate = Math.round(fullGross / 200); // 25 days * 8 hrs
   const overtimeAmount = Math.round(totalOvertimeHours * hourlyRate * 1.5);
 
-  // Approved incentives for this employee
-  const incentiveAmount = approvedIncentives.reduce((acc, curr) => acc + (curr.incentiveAmount || 0), 0);
+  // Incentives are intentionally excluded from payroll for now — to be wired in later.
+  const incentiveAmount = 0;
+  void approvedIncentives;
 
   // Gross earnings: Basic pay + any earned overtime/incentives/bonus
-  const grossEarnings = (salary.grossSalary || salary.basic) + overtimeAmount + incentiveAmount + bonus;
+  const grossEarnings = fullGross + overtimeAmount + incentiveAmount + bonus;
 
   // Deductions: Strictly ONLY employee PF (+ absence and half-day LOP if any)
   const totalDeductions = (salary.employeePf || 0) + lopAmount;
@@ -256,6 +285,8 @@ export function calculateEmployeePayrollSnapshot({
     lopAmount,
     absentDays,
     absentAmount,
+    leaveDays,
+    leaveAmount,
     halfDayCount,
     halfDayAmount,
     otherDeductions: 0,
@@ -325,33 +356,43 @@ export function numberToIndianCurrencyWords(num: number): string {
 export interface AttendanceImpact {
   absentDays: number;
   absentAmount: number;
+  leaveDays: number;
+  leaveAmount: number;
   halfDayCount: number;
   halfDayAmount: number;
-  /** absentAmount + halfDayAmount: how much the pay was reduced by attendance. */
+  /** absentAmount + leaveAmount + halfDayAmount: how much the pay was reduced by attendance. */
   totalAmount: number;
-  /** Equivalent full days lost: absentDays + 0.5 x halfDayCount. */
+  /** Equivalent full days lost: absentDays + leaveDays + 0.5 x halfDayCount. */
   totalDays: number;
 }
 
 /**
- * Splits a payroll item's attendance deduction into absences and half days. Items saved before
- * half-day deductions existed have no breakdown, so their whole LOP is treated as absence.
+ * Splits a payroll item's attendance deduction into absences, approved leave, and half days.
+ * Items saved before half-day/leave deductions existed have no breakdown, so their whole LOP is
+ * treated as absence.
  */
 export function attendanceImpact(
-  item: Pick<PayrollItemSnapshot, "lopDays" | "lopAmount" | "absentDays" | "absentAmount" | "halfDayCount" | "halfDayAmount">
+  item: Pick<
+    PayrollItemSnapshot,
+    "lopDays" | "lopAmount" | "absentDays" | "absentAmount" | "leaveDays" | "leaveAmount" | "halfDayCount" | "halfDayAmount"
+  >
 ): AttendanceImpact {
   const hasBreakdown = item.absentAmount !== undefined || item.halfDayAmount !== undefined;
   const absentDays = hasBreakdown ? item.absentDays ?? 0 : item.lopDays || 0;
   const absentAmount = hasBreakdown ? item.absentAmount ?? 0 : item.lopAmount || 0;
+  const leaveDays = hasBreakdown ? item.leaveDays ?? 0 : 0;
+  const leaveAmount = hasBreakdown ? item.leaveAmount ?? 0 : 0;
   const halfDayCount = hasBreakdown ? item.halfDayCount ?? 0 : 0;
   const halfDayAmount = hasBreakdown ? item.halfDayAmount ?? 0 : 0;
   return {
     absentDays,
     absentAmount,
+    leaveDays,
+    leaveAmount,
     halfDayCount,
     halfDayAmount,
-    totalAmount: absentAmount + halfDayAmount,
-    totalDays: absentDays + halfDayCount * 0.5,
+    totalAmount: absentAmount + leaveAmount + halfDayAmount,
+    totalDays: absentDays + leaveDays + halfDayCount * 0.5,
   };
 }
 
@@ -361,11 +402,13 @@ export function runAttendanceImpact(items: Parameters<typeof attendanceImpact>[0
     (acc, i) => ({
       absentDays: acc.absentDays + i.absentDays,
       absentAmount: acc.absentAmount + i.absentAmount,
+      leaveDays: acc.leaveDays + i.leaveDays,
+      leaveAmount: acc.leaveAmount + i.leaveAmount,
       halfDayCount: acc.halfDayCount + i.halfDayCount,
       halfDayAmount: acc.halfDayAmount + i.halfDayAmount,
       totalAmount: acc.totalAmount + i.totalAmount,
       totalDays: acc.totalDays + i.totalDays,
     }),
-    { absentDays: 0, absentAmount: 0, halfDayCount: 0, halfDayAmount: 0, totalAmount: 0, totalDays: 0 }
+    { absentDays: 0, absentAmount: 0, leaveDays: 0, leaveAmount: 0, halfDayCount: 0, halfDayAmount: 0, totalAmount: 0, totalDays: 0 }
   );
 }

@@ -50,6 +50,7 @@ import {
   KycDocumentItem,
   STANDARD_ONBOARDING_CHECKLIST,
   EmploymentStatus,
+  isActiveEmployee,
   RegistrationDraft,
   OfficeLocation,
   LocationVerificationStatus,
@@ -326,6 +327,11 @@ export async function getEmployees(): Promise<Employee[]> {
   }
 
   return list.map(normalizeEmployee);
+}
+
+/** Currently-working employees only — use this everywhere except the Employees section itself. */
+export async function getActiveEmployees(): Promise<Employee[]> {
+  return (await getEmployees()).filter(isActiveEmployee);
 }
 
 export async function getEmployeeById(idOrEmpId: string): Promise<Employee | null> {
@@ -1671,7 +1677,12 @@ export async function updateLeaveRequest(
     });
     const taken = new Set(existing.map((r) => r.date));
 
-    for (const date of leaveWorkingDates(leave.startDate, leave.endDate, holidayDates)) {
+    const workingDates = leaveWorkingDates(leave.startDate, leave.endDate, holidayDates);
+    // A half-day leave is a single working day booked for 0.5 day — mark it Half Day so
+    // payroll deducts half a day's salary instead of a full day's.
+    const isHalfDayLeave = workingDates.length === 1 && leave.days === 0.5;
+
+    for (const date of workingDates) {
       if (taken.has(date)) continue;
       const attRecord: AttendanceRecord = {
         id: `att-lev-${leaveId}-${date}`,
@@ -1682,7 +1693,7 @@ export async function updateLeaveRequest(
         checkOut: "--",
         totalWorkingHours: 0,
         breakDurationMinutes: 0,
-        status: "Leave",
+        status: isHalfDayLeave ? "Half Day" : "Leave",
         lateArrival: false,
         earlyDeparture: false,
         overtimeHours: 0,

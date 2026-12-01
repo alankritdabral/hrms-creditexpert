@@ -7,6 +7,7 @@ import {
 } from "@/lib/db/db-adapter";
 import { authenticateRequest, authFailureResponse } from "@/lib/api-auth";
 import { hasPermission } from "@/lib/permissions";
+import { isActiveEmployee } from "@/lib/types";
 
 /**
  * One call for the attendance dashboard: roster + month records + approved leaves + holidays,
@@ -40,7 +41,7 @@ export async function GET(req: NextRequest) {
           ? auth.branchScope.includes(e.employment.branch)
           : e.employeeId === auth.employeeId
       )
-      .filter((e) => !["Terminated", "Resigned"].includes(e.employment.employmentStatus as string))
+      .filter(isActiveEmployee)
       .map((e) => ({
         employeeId: e.employeeId,
         name: e.personal.fullName || `${e.personal.firstName} ${e.personal.lastName}`.trim(),

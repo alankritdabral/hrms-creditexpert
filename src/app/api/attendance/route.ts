@@ -5,6 +5,7 @@ import {
   adjustAttendance,
   upsertAttendanceRecord,
   getEmployees,
+  getActiveEmployees,
   clearAttendanceRecords,
 } from "@/lib/db/db-adapter";
 import {
@@ -51,7 +52,7 @@ export async function GET(req: NextRequest) {
       records = records.filter((r) => r.employeeId === auth.employeeId);
     } else {
       const allowed = new Set(
-        (await getEmployees())
+        (await getActiveEmployees())
           .filter((e) => auth.branchScope.includes(e.employment.branch))
           .map((e) => e.employeeId)
       );

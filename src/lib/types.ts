@@ -151,6 +151,18 @@ export type EmploymentStatus =
   | "Terminated"
   | "Relieved"
   | "Exited";
+
+/** Employment statuses that mean someone has left — everything else counts as currently working. */
+export const INACTIVE_EMPLOYMENT_STATUSES: EmploymentStatus[] = ["Resigned", "Terminated", "Relieved", "Exited"];
+
+export function isActiveEmploymentStatus(status: EmploymentStatus | undefined | null): boolean {
+  return !status || !INACTIVE_EMPLOYMENT_STATUSES.includes(status);
+}
+
+export function isActiveEmployee(employee: Pick<Employee, "employment">): boolean {
+  return isActiveEmploymentStatus(employee.employment?.employmentStatus);
+}
+
 export type AttendanceStatus = "Present" | "Absent" | "Half Day" | "Late" | "Early Leave" | "Work From Home" | "Holiday" | "Leave" | "Weekend";
 export type LeaveType = "Casual Leave" | "Sick Leave";
 export type LeaveStatus = "Pending" | "Approved" | "Rejected" | "Cancelled";
@@ -593,13 +605,16 @@ export interface PayrollItemSnapshot {
   // Deductions
   employeePf: number;
   professionalTax: number;
-  /** Total attendance-related loss: absentDays + 0.5 x halfDayCount. */
+  /** Total attendance-related loss: absentDays + leaveDays + 0.5 x halfDayCount. */
   lopDays: number;
-  /** Total attendance-related deduction: absentAmount + halfDayAmount. */
+  /** Total attendance-related deduction: absentAmount + leaveAmount + halfDayAmount. */
   lopAmount: number;
-  // Breakdown of the above; absent on payroll runs saved before half-day deductions existed.
+  // Breakdown of the above; absent on payroll runs saved before half-day/leave deductions existed.
   absentDays?: number;
   absentAmount?: number;
+  /** Approved Leave days in the payroll period, deducted at the same per-day rate as an absence. */
+  leaveDays?: number;
+  leaveAmount?: number;
   halfDayCount?: number;
   halfDayAmount?: number;
   otherDeductions: number;

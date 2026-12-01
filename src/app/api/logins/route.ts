@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getEmployeeLogins, saveEmployeeLogin, getEmployeeLoginById, deleteAllEmployeeLoginData, getEmployeeById } from "@/lib/db/db-adapter";
+import { getEmployeeLogins, saveEmployeeLogin, getEmployeeLoginById, deleteAllEmployeeLoginData, getEmployeeById, getEmployees } from "@/lib/db/db-adapter";
+import { isActiveEmployee } from "@/lib/types";
 import { authenticateRequest, authFailureResponse, requirePermission } from "@/lib/api-auth";
 import { hasPermission } from "@/lib/permissions";
 import { ensureCallerEmployee } from "@/lib/temp-employee";
@@ -22,6 +23,10 @@ export async function GET(req: NextRequest) {
     } else {
       // Managers/HR are limited to their branch scope.
       logins = logins.filter((l) => !l.branch || auth.branchScope.includes(l.branch));
+      // Inactive employees' details stay out of every view except the Employees section.
+      // Records with no matching employee (e.g. a login-sheet-only entry) are left alone.
+      const inactiveIds = new Set((await getEmployees()).filter((e) => !isActiveEmployee(e)).map((e) => e.employeeId));
+      logins = logins.filter((l) => !inactiveIds.has(l.employeeId));
     }
 
     return NextResponse.json({ success: true, data: logins });

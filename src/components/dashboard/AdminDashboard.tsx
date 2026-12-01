@@ -17,7 +17,7 @@ import {
 import { StatCard } from "@/components/ui/StatCard";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Employee, AttendanceRecord, LeaveRequest, PayrollRun, EmployeeRequestItem, Holiday, EmployeeDocument, AttendancePolicy } from "@/lib/types";
+import { Employee, AttendanceRecord, LeaveRequest, PayrollRun, EmployeeRequestItem, Holiday, EmployeeDocument, AttendancePolicy, isActiveEmployee } from "@/lib/types";
 import { TeamProgress } from "@/components/dashboard/TeamProgress";
 import { formatISTTime12, getISTDateString } from "@/lib/attendance/ist-time";
 import { timingSummary } from "@/lib/attendance/late-policy";
@@ -65,6 +65,9 @@ export function AdminDashboard() {
   }, []);
 
   const totalEmployees = employees.length;
+  // Not-yet-exited employees: who should still show up anywhere details are shown (e.g. celebrations).
+  const currentEmployeeList = employees.filter(isActiveEmployee);
+  // Strictly confirmed/working (not candidates, on-notice, etc.) for the "Active employees" stat.
   const activeEmployees = employees.filter((e) =>
     ["Active", "Confirmed", "Probation"].includes(e.employment.employmentStatus)
   ).length;
@@ -89,7 +92,7 @@ export function AdminDashboard() {
   });
 
   const currentMonthNum = (now.getMonth() + 1).toString().padStart(2, "0");
-  const celebrations = employees
+  const celebrations = currentEmployeeList
     .filter((e) => {
       const dobMonth = e.personal.dob ? e.personal.dob.split("-")[1] : null;
       const dojMonth = e.employment.dateOfJoining ? e.employment.dateOfJoining.split("-")[1] : null;

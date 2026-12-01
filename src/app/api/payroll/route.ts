@@ -5,6 +5,7 @@ import {
   getEmployees,
   getAttendanceRecords,
   getEmployeeIncentives,
+  getHolidays,
 } from "@/lib/db/db-adapter";
 import { calculateEmployeePayrollSnapshot, nextPayrollStatus, LOCKED_PAYROLL_STATUSES } from "@/lib/payroll-engine";
 import { PayrollRun, PayrollStatus } from "@/lib/types";
@@ -91,14 +92,22 @@ export async function POST(req: NextRequest) {
     const approvedIncentives = (await getEmployeeIncentives(month)).filter(
       (i) => i.status === "Approved"
     );
+    const allHolidays = await getHolidays();
 
     const items = activeEmployees.map((emp) => {
       const empAttendance = attendanceRecords.filter((a) => a.employeeId === emp.employeeId);
       const empIncentives = approvedIncentives.filter((i) => i.employeeId === emp.employeeId);
+      const holidayDates = new Set(
+        allHolidays
+          .filter((h) => (h.branch === emp.employment.branch || h.branch === "All") && h.date.startsWith(month))
+          .map((h) => h.date)
+      );
       return calculateEmployeePayrollSnapshot({
         employee: emp,
         attendanceRecords: empAttendance,
         approvedIncentives: empIncentives,
+        month,
+        holidayDates,
       });
     });
 
