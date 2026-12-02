@@ -110,9 +110,16 @@ type CellPos = { id: string; col: number };
 type Editing = CellPos & { draft: string; error: string | null };
 type SaveableEdit = Extract<EditOutcome, { ok: true }>;
 
-function defaultRange() {
-  const today = getISTDateString();
-  return { from: `${today.slice(0, 7)}-01`, to: today };
+function monthRange(month: string): { from: string; to: string } {
+  const [y, m] = month.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { from: `${month}-01`, to: `${month}-${String(lastDay).padStart(2, "0")}` };
+}
+function widestRange() {
+  const to = getISTDateString();
+  const from = new Date(`${to}T00:00:00Z`);
+  from.setUTCDate(from.getUTCDate() - 365);
+  return { from: from.toISOString().slice(0, 10), to };
 }
 
 const filterCls = (active: boolean) =>
@@ -152,6 +159,7 @@ export default function LoginSheetPage() {
   const { banks: savedBanks, refresh: refreshBanks } = useLenderBanks();
 
   const [filters, setFilters] = useState<LoginSheetFilters>(() => ({ ...EMPTY_LOGIN_SHEET_FILTERS, ...rangeFilters() }));
+  const [dateMode, setDateMode] = useState<"month" | "range">("range");
   const [entries, setEntries] = useState<LoginSheetEntry[]>([]);
   const [employees, setEmployees] = useState<SheetEmployee[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -165,8 +173,7 @@ export default function LoginSheetPage() {
   const [exporting, setExporting] = useState(false);
 
   function rangeFilters() {
-    const r = defaultRange();
-    return { dateFrom: r.from, dateTo: r.to };
+    return { dateFrom: "", dateTo: "" };
   }
 
   const setFilter = <K extends keyof LoginSheetFilters>(key: K, value: LoginSheetFilters[K]) => {
@@ -176,7 +183,10 @@ export default function LoginSheetPage() {
 
   // The date range decides what is fetched; every other filter narrows the loaded rows in the browser.
   const { dateFrom, dateTo } = filters;
-  const rangeValid = Boolean(dateFrom) && Boolean(dateTo) && dateFrom <= dateTo;
+  const rangeValid = !dateFrom || !dateTo || dateFrom <= dateTo;
+  const wide = widestRange();
+  const effectiveFrom = dateFrom || wide.from;
+  const effectiveTo = dateTo || wide.to;
 
   // The chosen range survives a refresh (this tab only). Importing older rows widens the range to show them;
   // without this a refresh went back to "this month" and the imported rows seemed to have vanished.
@@ -184,31 +194,35 @@ export default function LoginSheetPage() {
   useEffect(() => {
     try {
       const saved = JSON.parse(sessionStorage.getItem(RANGE_STORAGE_KEY) || "null");
-      if (saved && /^\d{4}-\d{2}-\d{2}$/.test(saved.dateFrom) && /^\d{4}-\d{2}-\d{2}$/.test(saved.dateTo) && saved.dateFrom <= saved.dateTo) {
+      const validDate = (s: unknown) => s === "" || (typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s));
+      if (saved && validDate(saved.dateFrom) && validDate(saved.dateTo) && (!saved.dateFrom || !saved.dateTo || saved.dateFrom <= saved.dateTo)) {
         setFilters((p) => ({ ...p, dateFrom: saved.dateFrom, dateTo: saved.dateTo }));
+        if (saved.mode === "month" || saved.mode === "range") setDateMode(saved.mode);
       }
     } catch {
-      /* storage unavailable: use the default range */
+      /* storage unavailable: no filter by default */
     }
     setRangeReady(true);
   }, []);
   useEffect(() => {
     if (!rangeReady || !rangeValid) return;
     try {
-      const d = defaultRange();
-      if (dateFrom === d.from && dateTo === d.to) sessionStorage.removeItem(RANGE_STORAGE_KEY);
-      else sessionStorage.setItem(RANGE_STORAGE_KEY, JSON.stringify({ dateFrom, dateTo }));
+      if (!dateFrom && !dateTo) sessionStorage.removeItem(RANGE_STORAGE_KEY);
+      else sessionStorage.setItem(RANGE_STORAGE_KEY, JSON.stringify({ dateFrom, dateTo, mode: dateMode }));
     } catch {
       /* storage unavailable */
     }
-  }, [rangeReady, rangeValid, dateFrom, dateTo]);
+  }, [rangeReady, rangeValid, dateFrom, dateTo, dateMode]);
 
   const loadEntries = useCallback(async () => {
     if (!rangeValid || !rangeReady) return;
     setIsLoading(true);
     setLoadError(null);
     try {
-      const res = await fetch(`/api/login-sheet?from=${dateFrom}&to=${dateTo}`);
+      const w = widestRange();
+      const from = dateFrom || w.from;
+      const to = dateTo || w.to;
+      const res = await fetch(`/api/login-sheet?from=${from}&to=${to}`);
       const json = await res.json();
       // Sorted once here, not on every render: an edited date or time must not make the row jump away from the cursor.
       if (json.success && Array.isArray(json.data)) setEntries(sortLoginSheet(json.data));
@@ -269,14 +283,20 @@ export default function LoginSheetPage() {
   const safePage = Math.min(page, totalPages);
   const pageRows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
-  const def = defaultRange();
-  const dateChanged = dateFrom !== def.from || dateTo !== def.to;
-  const filterCount = activeSheetFilterCount({ ...filters, dateFrom: "", dateTo: "" }) + (dateChanged ? 1 : 0);
+  const dateActive = Boolean(dateFrom) || Boolean(dateTo);
+  const filterCount = activeSheetFilterCount({ ...filters, dateFrom: "", dateTo: "" }) + (dateActive ? 1 : 0);
   const hasAnyFilter = filterCount > 0 || filters.search.trim() !== "";
   const resetFilters = () => {
     setFilters({ ...EMPTY_LOGIN_SHEET_FILTERS, ...rangeFilters() });
+    setDateMode("range");
     setPage(1);
   };
+  const monthValue = useMemo(() => {
+    if (!dateFrom || !dateTo) return "";
+    const m = dateFrom.slice(0, 7);
+    const r = monthRange(m);
+    return r.from === dateFrom && r.to === dateTo ? m : "";
+  }, [dateFrom, dateTo]);
 
   const options = useMemo(
     () => ({
@@ -325,16 +345,20 @@ export default function LoginSheetPage() {
 
       // Make sure the saved rows are inside the visible date range.
       const dates: string[] = (editingId ? [json.data] : json.data).map((e: LoginSheetEntry) => e.date);
-      const lo = dates.reduce((a, b) => (b < a ? b : a), dateFrom);
-      const hi = dates.reduce((a, b) => (b > a ? b : a), dateTo);
-      const widened = lo !== dateFrom || hi !== dateTo;
+      const baseFrom = dateFrom || effectiveFrom;
+      const baseTo = dateTo || effectiveTo;
+      const lo = dates.reduce((a, b) => (b < a ? b : a), baseFrom);
+      const hi = dates.reduce((a, b) => (b > a ? b : a), baseTo);
+      const widened = lo !== baseFrom || hi !== baseTo;
       setFormOpen(false);
       setEditing(null);
       if (newEmployeeName) loadDirectory(); // the new temporary employee joins the picker
       refreshBanks(); // a new bank name typed here is remembered by the server
       setNotice(editingId ? "Row updated." : `${rows.length} ${rows.length === 1 ? "row" : "rows"} added.`);
-      if (widened) setFilters((p) => ({ ...p, dateFrom: lo, dateTo: hi }));
-      else await loadEntries();
+      if (widened) {
+        setDateMode("range");
+        setFilters((p) => ({ ...p, dateFrom: lo, dateTo: hi }));
+      } else await loadEntries();
       return null;
     } catch {
       return "Could not save. Check your connection and try again.";
@@ -600,13 +624,13 @@ export default function LoginSheetPage() {
   };
 
   const exportCsv = () => {
-    downloadBlob(new Blob(["\ufeff" + loginSheetToCsv(filtered)], { type: "text/csv;charset=utf-8" }), `login-sheet_${dateFrom}_to_${dateTo}.csv`);
+    downloadBlob(new Blob(["\ufeff" + loginSheetToCsv(filtered)], { type: "text/csv;charset=utf-8" }), `login-sheet_${effectiveFrom}_to_${effectiveTo}.csv`);
   };
 
   const exportExcel = async () => {
     setExporting(true);
     try {
-      downloadBlob(new Blob([await entriesToXlsx(filtered)], { type: XLSX_MIME }), `login-sheet_${dateFrom}_to_${dateTo}.xlsx`);
+      downloadBlob(new Blob([await entriesToXlsx(filtered)], { type: XLSX_MIME }), `login-sheet_${effectiveFrom}_to_${effectiveTo}.xlsx`);
     } catch {
       setNotice("Could not create the Excel file. Please try again.");
     } finally {
@@ -620,10 +644,14 @@ export default function LoginSheetPage() {
       `${count} ${count === 1 ? "row" : "rows"} imported from Excel.` +
         (skipped > 0 ? ` ${skipped} already in the sheet ${skipped === 1 ? "was" : "were"} skipped.` : "")
     );
-    const lo = dates.reduce((a, b) => (b < a ? b : a), dateFrom);
-    const hi = dates.reduce((a, b) => (b > a ? b : a), dateTo);
-    if (lo !== dateFrom || hi !== dateTo) setFilters((p) => ({ ...p, dateFrom: lo, dateTo: hi }));
-    else loadEntries();
+    const baseFrom = dateFrom || effectiveFrom;
+    const baseTo = dateTo || effectiveTo;
+    const lo = dates.reduce((a, b) => (b < a ? b : a), baseFrom);
+    const hi = dates.reduce((a, b) => (b > a ? b : a), baseTo);
+    if (lo !== baseFrom || hi !== baseTo) {
+      setDateMode("range");
+      setFilters((p) => ({ ...p, dateFrom: lo, dateTo: hi }));
+    } else loadEntries();
   };
 
   const dropdowns: { label: string; key: "employeeId" | "branch" | "bank" | "dsa" | "product"; any: string; opts: { value: string; label: string }[]; show?: boolean }[] = [
@@ -716,6 +744,7 @@ export default function LoginSheetPage() {
             </div>
             <div className="text-xs text-slate-500">
               Showing {filtered.length.toLocaleString("en-IN")} of {entries.length.toLocaleString("en-IN")} rows
+              {!dateActive && <span className="ml-1 text-slate-400">(last 365 days — set a date filter to narrow this)</span>}
               {pendingSaves > 0 && <span className="ml-2 font-semibold text-brand-600" role="status">Saving…</span>}
             </div>
           </div>
@@ -726,14 +755,59 @@ export default function LoginSheetPage() {
           )}
 
           <div className="flex flex-wrap items-end gap-2.5">
-            <label className="flex flex-col gap-1 min-w-[8.5rem] flex-1 sm:flex-none">
-              <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">From</span>
-              <input type="date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setFilter("dateFrom", e.target.value)} className={filterCls(dateFrom !== def.from)} />
-            </label>
-            <label className="flex flex-col gap-1 min-w-[8.5rem] flex-1 sm:flex-none">
-              <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">To</span>
-              <input type="date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setFilter("dateTo", e.target.value)} className={filterCls(dateTo !== def.to)} />
-            </label>
+            <div className="flex flex-col gap-1">
+              <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Date filter</span>
+              <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50/50 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setDateMode("month")}
+                  className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                    dateMode === "month" ? "bg-white shadow-xs text-brand-700" : "text-slate-500"
+                  }`}
+                >
+                  Month
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDateMode("range")}
+                  className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                    dateMode === "range" ? "bg-white shadow-xs text-brand-700" : "text-slate-500"
+                  }`}
+                >
+                  Date range
+                </button>
+              </div>
+            </div>
+            {dateMode === "month" ? (
+              <label className="flex flex-col gap-1 min-w-[9rem] flex-1 sm:flex-none">
+                <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Month</span>
+                <input
+                  type="month"
+                  value={monthValue}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (!v) setFilters((p) => ({ ...p, dateFrom: "", dateTo: "" }));
+                    else {
+                      const r = monthRange(v);
+                      setFilters((p) => ({ ...p, dateFrom: r.from, dateTo: r.to }));
+                    }
+                    setPage(1);
+                  }}
+                  className={filterCls(Boolean(monthValue))}
+                />
+              </label>
+            ) : (
+              <>
+                <label className="flex flex-col gap-1 min-w-[8.5rem] flex-1 sm:flex-none">
+                  <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">From</span>
+                  <input type="date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setFilter("dateFrom", e.target.value)} className={filterCls(Boolean(dateFrom))} />
+                </label>
+                <label className="flex flex-col gap-1 min-w-[8.5rem] flex-1 sm:flex-none">
+                  <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">To</span>
+                  <input type="date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setFilter("dateTo", e.target.value)} className={filterCls(Boolean(dateTo))} />
+                </label>
+              </>
+            )}
             {dropdowns
               .filter((d) => d.show !== false)
               .map((d) => (
