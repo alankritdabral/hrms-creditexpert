@@ -8,34 +8,41 @@ const BRANCH_NAMES: Branch[] = ["Delhi", "Dehradun", "Rudrapur"];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /**
- * Defaults for the two slots; Timing 2 follows the legacy single start/grace on the policy.
- * A legacy start time that is not a valid "HH:mm" (the old settings box was free text, so "9.30" was
- * saved) is ignored in favour of 10:00 rather than guessed at.
+ * Company-wide office timing, one rule for everyone regardless of role slot or branch: office starts
+ * 10:00, late after 10:15 (15 min grace), always a Half Day after 10:30, and a 3rd late arrival in the
+ * same Monday-Saturday week (2 allowed) is a Half Day too. `effectiveFrom` is the date this rule took
+ * over, so weeks that started under the old rule do not get its lates counted as strikes against it.
  */
-export function defaultTimingProfiles(policy?: Pick<AttendancePolicy, "officeStartTime" | "gracePeriodMinutes">): TimingProfile[] {
-  const legacyStart = policy?.officeStartTime && HHMM.test(policy.officeStartTime) ? policy.officeStartTime : "10:00";
-  const legacyGrace =
-    Number.isInteger(policy?.gracePeriodMinutes) && (policy!.gracePeriodMinutes as number) >= 0 ? (policy!.gracePeriodMinutes as number) : 15;
+const UNIVERSAL_TIMING_RULE = "2026-12-01";
+
+/**
+ * Defaults for the two slots. Both now follow the same universal office timing; a legacy
+ * `officeStartTime`/`gracePeriodMinutes` on the policy is no longer used to derive them.
+ */
+export function defaultTimingProfiles(): TimingProfile[] {
   return [
     {
       id: "timing1",
       label: "Timing 1",
-      startTime: "09:30",
+      startTime: "10:00",
       graceMinutes: 15,
-      halfDayRules: { weeklyLateAllowance: 2, hardCutoffTime: "10:00" },
+      halfDayRules: { weeklyLateAllowance: 2, hardCutoffTime: "10:30" },
+      effectiveFrom: UNIVERSAL_TIMING_RULE,
     },
     {
       id: "timing2",
       label: "Timing 2",
-      startTime: legacyStart,
-      graceMinutes: legacyGrace,
+      startTime: "10:00",
+      graceMinutes: 15,
+      halfDayRules: { weeklyLateAllowance: 2, hardCutoffTime: "10:30" },
+      effectiveFrom: UNIVERSAL_TIMING_RULE,
     },
   ];
 }
 
 /** Both slots, in order, with defaults filled in for any that the stored policy does not have. */
 export function getTimingProfiles(policy: AttendancePolicy): TimingProfile[] {
-  const defaults = defaultTimingProfiles(policy);
+  const defaults = defaultTimingProfiles();
   return defaults.map((d) => {
     const stored = policy.timingProfiles?.find((p) => p.id === d.id);
     return stored ? { ...d, ...stored } : d;
@@ -47,29 +54,27 @@ export function slotOfRole(role?: Pick<CustomRole, "timingSlot"> | null): Timing
 }
 
 /**
- * Branch-wide timing defaults. Delhi: office starts 09:50, late after 10:05, always a Half Day after 10:20,
- * and the 3rd late arrival in a Monday-Saturday week is a Half Day too. Everyone in the branch follows it,
- * whatever their role's slot is. `effectiveFrom` keeps lates judged under the earlier Delhi rule out of the
- * weekly strike count in the first week; HR can change it in Settings.
+ * Branch-wide timing defaults. Delhi and Dehradun now follow the same universal office timing as every
+ * other branch (see `defaultTimingProfiles`), so these are kept only for branches that still need their
+ * own effective-from date; HR can change them in Settings.
  */
 export function defaultBranchTimingProfiles(): Partial<Record<Branch, TimingProfile>> {
   return {
     Delhi: {
       id: "branch-delhi",
       label: "Delhi branch",
-      startTime: "09:50",
+      startTime: "10:00",
       graceMinutes: 15,
-      halfDayRules: { weeklyLateAllowance: 2, hardCutoffTime: "10:20" },
-      effectiveFrom: "2026-11-10",
+      halfDayRules: { weeklyLateAllowance: 2, hardCutoffTime: "10:30" },
+      effectiveFrom: UNIVERSAL_TIMING_RULE,
     },
-    // Dehradun follows the same timing as Delhi.
     Dehradun: {
       id: "branch-dehradun",
       label: "Dehradun branch",
-      startTime: "09:50",
+      startTime: "10:00",
       graceMinutes: 15,
-      halfDayRules: { weeklyLateAllowance: 2, hardCutoffTime: "10:20" },
-      effectiveFrom: "2026-11-16",
+      halfDayRules: { weeklyLateAllowance: 2, hardCutoffTime: "10:30" },
+      effectiveFrom: UNIVERSAL_TIMING_RULE,
     },
   };
 }

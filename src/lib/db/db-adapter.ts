@@ -1431,6 +1431,71 @@ export async function getEmployeeTiming(
   return { profile, lateCountThisWeek, weekStart: start, weekEnd: end };
 }
 
+/**
+ * Re-applies the current office-timing rule to every automatic (Present/Late/Half Day) attendance
+ * record in a calendar month, in date order per employee, so weekly late counts build up the same way
+ * they do for a live punch. Records with no check-in time (Leave, Absent, Holiday, Weekend, WFH, manual
+ * entries) are left untouched. Returns how many records were checked and how many actually changed.
+ */
+export async function recomputeAttendanceForMonth(
+  month: string, // "YYYY-MM"
+  actor: { name: string; role: string }
+): Promise<{ checked: number; updated: number }> {
+  const [y, m] = month.split("-").map(Number);
+  const from = `${month}-01`;
+  const to = `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+
+  const policy = await getPolicy();
+  const records = await getAttendanceRecords({ from, to });
+  const byEmployee = new Map<string, AttendanceRecord[]>();
+  for (const r of records) {
+    if (!byEmployee.has(r.employeeId)) byEmployee.set(r.employeeId, []);
+    byEmployee.get(r.employeeId)!.push(r);
+  }
+
+  let checked = 0;
+  let updated = 0;
+  for (const [employeeId, recs] of byEmployee) {
+    recs.sort((a, b) => a.date.localeCompare(b.date));
+    for (const rec of recs) {
+      if (!rec.checkIn || rec.checkIn === "--") continue;
+      if (rec.status !== "Present" && rec.status !== "Late" && rec.status !== "Half Day") continue;
+      checked++;
+
+      const timing = await getEmployeeTiming(employeeId, rec.date, policy);
+      const decision = decideArrivalStatus({
+        punchTimeIST: rec.checkIn.slice(0, 5),
+        profile: timing.profile,
+        priorLateCountThisWeek: timing.lateCountThisWeek,
+      });
+
+      if (decision.status === rec.status && decision.lateArrival === rec.lateArrival) continue;
+
+      // Not updateAttendanceRecord: its status-triggered lateArrival inference is for a manual HR
+      // edit, not this bulk recompute, which must set lateArrival exactly as the policy just decided.
+      const oldRemark = (rec.remarks || "").split(" · ")[0];
+      const updatedRec: AttendanceRecord = {
+        ...rec,
+        status: decision.status,
+        lateArrival: decision.lateArrival,
+        remarks: decision.reason ? `${oldRemark} · ${decision.reason}` : oldRemark,
+      };
+      upsertMemory(memory.attendance, (a) => a.id === rec.id, updatedRec);
+      await persist("attendance", rec.id, updatedRec);
+      await recordAuditLog({
+        who: actor.name,
+        role: actor.role,
+        action: "ATTENDANCE_ADJUSTED",
+        employeeId: rec.employeeId,
+        employeeName: rec.employeeName,
+        details: `Recomputed for new office timing: ${rec.date} ${rec.status} -> ${decision.status}`,
+      });
+      updated++;
+    }
+  }
+  return { checked, updated };
+}
+
 export async function punchAttendance(
   employeeId: string,
   type: "checkIn" | "checkOut",

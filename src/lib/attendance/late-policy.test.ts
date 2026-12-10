@@ -19,43 +19,40 @@ const [t1, t2] = defaultTimingProfiles();
 const decide = (time: string, profile = t1, prior = 0) =>
   decideArrivalStatus({ punchTimeIST: time, profile, priorLateCountThisWeek: prior });
 
-describe("decideArrivalStatus - Timing 1 (09:30, grace to 09:45)", () => {
-  it("is Present up to and including 09:45", () => {
-    expect(decide("09:00").status).toBe("Present");
-    expect(decide("09:45").status).toBe("Present");
-    expect(decide("09:45").lateArrival).toBe(false);
+describe("decideArrivalStatus - universal office timing (10:00, grace to 10:15, half day after 10:30)", () => {
+  it("is Present up to and including 10:15", () => {
+    expect(decide("09:30").status).toBe("Present");
+    expect(decide("10:15").status).toBe("Present");
+    expect(decide("10:15").lateArrival).toBe(false);
   });
 
   it("marks the first two late arrivals of the week as Late", () => {
-    expect(decide("09:46", t1, 0).status).toBe("Late");
-    expect(decide("09:50", t1, 1).status).toBe("Late");
+    expect(decide("10:16", t1, 0).status).toBe("Late");
+    expect(decide("10:20", t1, 1).status).toBe("Late");
   });
 
   it("turns the 3rd and later late arrivals into Half Day", () => {
-    const third = decide("09:46", t1, 2);
+    const third = decide("10:16", t1, 2);
     expect(third.status).toBe("Half Day");
     expect(third.lateArrival).toBe(true);
     expect(third.reason).toMatch(/3rd late arrival/);
-    expect(decide("09:46", t1, 5).status).toBe("Half Day");
+    expect(decide("10:16", t1, 5).status).toBe("Half Day");
   });
 
-  it("is Half Day after 10:00 regardless of the weekly count", () => {
-    expect(decide("10:00", t1, 0).status).toBe("Late");
-    expect(decide("10:01", t1, 0).status).toBe("Half Day");
-    expect(decide("10:01", t1, 0).reason).toMatch(/after 10:00/);
+  it("is Half Day after 10:30 regardless of the weekly count", () => {
+    expect(decide("10:30", t1, 0).status).toBe("Late");
+    expect(decide("10:31", t1, 0).status).toBe("Half Day");
+    expect(decide("10:31", t1, 0).reason).toMatch(/after 10:30/);
   });
 
   it("a zero allowance makes every late arrival a Half Day", () => {
     const strict = { ...t1, halfDayRules: { weeklyLateAllowance: 0 } };
-    expect(decide("09:46", strict, 0).status).toBe("Half Day");
+    expect(decide("10:16", strict, 0).status).toBe("Half Day");
   });
-});
 
-describe("decideArrivalStatus - Timing 2 (10:00, grace to 10:15)", () => {
-  it("is Present through 10:15 and only Late after, never Half Day", () => {
-    expect(decide("10:15", t2).status).toBe("Present");
-    expect(decide("10:16", t2, 0).status).toBe("Late");
-    expect(decide("11:30", t2, 9).status).toBe("Late");
+  it("Timing 1 and Timing 2 follow the same rule", () => {
+    expect(t2).toMatchObject({ startTime: "10:00", graceMinutes: 15, halfDayRules: { weeklyLateAllowance: 2, hardCutoffTime: "10:30" } });
+    expect(decide("10:16", t2, 2).status).toBe("Half Day");
   });
 });
 
@@ -66,16 +63,12 @@ describe("timing profiles and roles", () => {
     { id: "employee" },
   ] as CustomRole[];
 
-  it("derives Timing 2 from the legacy single policy when no profiles are stored", () => {
+  it("both slots use the universal timing regardless of any legacy policy fields", () => {
     const profiles = getTimingProfiles(policy);
-    expect(profiles[1]).toMatchObject({ id: "timing2", startTime: "10:30", graceMinutes: 10 });
-    expect(lateAfterOf(profiles[0])).toBe("09:45");
-  });
-
-  it("ignores a malformed legacy start time such as 9.30 and falls back to 10:00", () => {
-    const bad = { officeStartTime: "9.30", gracePeriodMinutes: 15 } as AttendancePolicy;
-    expect(getTimingProfiles(bad)[1]).toMatchObject({ startTime: "10:00", graceMinutes: 15 });
-    expect(lateAfterOf(getTimingProfiles(bad)[1])).toBe("10:15");
+    expect(profiles[0]).toMatchObject({ id: "timing1", startTime: "10:00", graceMinutes: 15 });
+    expect(profiles[1]).toMatchObject({ id: "timing2", startTime: "10:00", graceMinutes: 15 });
+    expect(lateAfterOf(profiles[0])).toBe("10:15");
+    expect(lateAfterOf(profiles[1])).toBe("10:15");
   });
 
   it("uses the slot assigned to the role, and Timing 2 for roles with none or unknown", () => {
@@ -89,7 +82,7 @@ describe("timing profiles and roles", () => {
   it("stored values override defaults", () => {
     const stored = { ...policy, timingProfiles: [{ ...t1, startTime: "09:00" }] } as AttendancePolicy;
     expect(getTimingProfiles(stored)[0].startTime).toBe("09:00");
-    expect(getTimingProfiles(stored)[1].startTime).toBe("10:30");
+    expect(getTimingProfiles(stored)[1].startTime).toBe("10:00");
   });
 });
 
@@ -145,39 +138,39 @@ describe("Delhi branch timing", () => {
   const delhi = getBranchTimingProfile(policy, "Delhi")!;
   const d = (time: string, prior = 0) => decideArrivalStatus({ punchTimeIST: time, profile: delhi, priorLateCountThisWeek: prior });
 
-  it("defaults to start 09:50, late after 10:05, cutoff 10:20, 2 lates a week", () => {
-    expect(delhi.startTime).toBe("09:50");
-    expect(lateAfterOf(delhi)).toBe("10:05");
-    expect(delhi.halfDayRules).toEqual({ weeklyLateAllowance: 2, hardCutoffTime: "10:20" });
+  it("follows the same universal timing as every other branch: start 10:00, late after 10:15, cutoff 10:30, 2 lates a week", () => {
+    expect(delhi.startTime).toBe("10:00");
+    expect(lateAfterOf(delhi)).toBe("10:15");
+    expect(delhi.halfDayRules).toEqual({ weeklyLateAllowance: 2, hardCutoffTime: "10:30" });
     expect(validateBranchTimingProfiles(defaultBranchTimingProfiles())).toBeNull();
   });
 
-  it("Present to 10:05, Late 10:06 to 10:20, Half Day after 10:20", () => {
-    expect(d("10:05").status).toBe("Present");
-    expect(d("10:06").status).toBe("Late");
-    expect(d("10:20").status).toBe("Late");
-    expect(d("10:21").status).toBe("Half Day");
-    expect(d("10:21").reason).toMatch(/after 10:20/);
+  it("Present to 10:15, Late 10:16 to 10:30, Half Day after 10:30", () => {
+    expect(d("10:15").status).toBe("Present");
+    expect(d("10:16").status).toBe("Late");
+    expect(d("10:30").status).toBe("Late");
+    expect(d("10:31").status).toBe("Half Day");
+    expect(d("10:31").reason).toMatch(/after 10:30/);
   });
 
   it("the 3rd late in a week is a Half Day", () => {
-    expect(d("10:10", 1).status).toBe("Late");
-    expect(d("10:10", 2).status).toBe("Half Day");
+    expect(d("10:20", 1).status).toBe("Late");
+    expect(d("10:20", 2).status).toBe("Half Day");
   });
 
   it("overrides the role slot in Delhi only, matching the branch case-insensitively", () => {
     const roles: CustomRole[] = [{ id: "early", name: "Early", sections: [], timingSlot: "timing1" } as unknown as CustomRole];
-    expect(resolveTimingForEmployee({ branch: "Delhi", roleId: "early", roles, policy }).startTime).toBe("09:50");
-    expect(resolveTimingForEmployee({ branch: " delhi ", roleId: "employee", roles, policy }).startTime).toBe("09:50");
-    expect(resolveTimingForEmployee({ branch: "Rudrapur", roleId: "early", roles, policy }).startTime).toBe("09:30");
+    expect(resolveTimingForEmployee({ branch: "Delhi", roleId: "early", roles, policy }).startTime).toBe("10:00");
+    expect(resolveTimingForEmployee({ branch: " delhi ", roleId: "employee", roles, policy }).startTime).toBe("10:00");
+    expect(resolveTimingForEmployee({ branch: "Rudrapur", roleId: "early", roles, policy }).startTime).toBe("10:00");
     expect(resolveTimingForEmployee({ branch: "Rudrapur", roleId: "employee", roles, policy }).startTime).toBe("10:00");
-    expect(resolveTimingForEmployee({ roleId: "early", roles, policy }).startTime).toBe("09:30");
+    expect(resolveTimingForEmployee({ roleId: "early", roles, policy }).startTime).toBe("10:00");
   });
 
   it("stored values win over the defaults", () => {
     const custom = { ...policy, branchTimingProfiles: { Delhi: { ...delhi, startTime: "09:40" } } };
     expect(getBranchTimingProfile(custom, "Delhi")?.startTime).toBe("09:40");
-    expect(getBranchTimingProfile(custom, "Delhi")?.halfDayRules?.hardCutoffTime).toBe("10:20");
+    expect(getBranchTimingProfile(custom, "Delhi")?.halfDayRules?.hardCutoffTime).toBe("10:30");
   });
 
   it("validates branch profiles", () => {
@@ -189,6 +182,6 @@ describe("Delhi branch timing", () => {
   });
 
   it("appears in the timing summary", () => {
-    expect(timingSummary(policy)).toContain("Delhi branch: late after 10:05, half day after 10:20");
+    expect(timingSummary(policy)).toContain("Delhi branch: late after 10:15, half day after 10:30");
   });
 });
