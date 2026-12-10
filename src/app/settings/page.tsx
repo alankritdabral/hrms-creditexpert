@@ -110,18 +110,16 @@ export default function SettingsPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
   const [endTime, setEndTime] = useState("19:00");
-  // Timing 1 (early) has automatic half-day rules; Timing 2 (standard) only gets Late marks.
-  const [t1Start, setT1Start] = useState("09:30");
+  // One office timing for everyone: every role and branch follows it unless a branch override below is set.
+  const [t1Start, setT1Start] = useState("10:00");
   const [t1Grace, setT1Grace] = useState(15);
   const [t1Allowance, setT1Allowance] = useState(2);
-  const [t1HardCutoff, setT1HardCutoff] = useState("10:00");
-  const [t2Start, setT2Start] = useState("10:00");
-  const [t2Grace, setT2Grace] = useState(15);
-  // Delhi branch timing: overrides the role timing for everyone in the branch.
-  const [dStart, setDStart] = useState("09:50");
+  const [t1HardCutoff, setT1HardCutoff] = useState("10:30");
+  // Branch override: replaces the office timing above for everyone in that branch, if set.
+  const [dStart, setDStart] = useState("10:00");
   const [dGrace, setDGrace] = useState(15);
   const [dAllowance, setDAllowance] = useState(2);
-  const [dHardCutoff, setDHardCutoff] = useState("10:20");
+  const [dHardCutoff, setDHardCutoff] = useState("10:30");
   const [dEffectiveFrom, setDEffectiveFrom] = useState("");
   const [fullDayHours, setFullDayHours] = useState(8);
   const [halfDayHours, setHalfDayHours] = useState(4);
@@ -142,13 +140,6 @@ export default function SettingsPage() {
   const [officeStatusMessage, setOfficeStatusMessage] = useState("");
 
   const canEdit = ["admin", "hr"].includes(currentUser.role);
-
-  const rolesOnSlot = (slot: TimingSlotId) => {
-    const names = customRoles
-      .filter((r) => (r.timingSlot === "timing1" ? "timing1" : "timing2") === slot)
-      .map((r) => r.name);
-    return names.length ? names.join(", ") : "No roles";
-  };
 
   // Load Roles & Users
   const loadRoles = async () => {
@@ -267,18 +258,15 @@ export default function SettingsPage() {
         if (data.success && data.data) {
           setPolicy(data.data);
           setEndTime(data.data.officeEndTime);
+          // timing1 and timing2 are kept in step with each other (see handleSavePolicy); either one
+          // reflects the single office timing shown here.
           const profiles: TimingProfile[] = data.data.timingProfiles || [];
-          const p1 = profiles.find((p) => p.id === "timing1");
-          const p2 = profiles.find((p) => p.id === "timing2");
+          const p1 = profiles.find((p) => p.id === "timing1") || profiles.find((p) => p.id === "timing2");
           if (p1) {
             setT1Start(p1.startTime);
             setT1Grace(p1.graceMinutes);
             setT1Allowance(p1.halfDayRules?.weeklyLateAllowance ?? 2);
             setT1HardCutoff(p1.halfDayRules?.hardCutoffTime ?? "");
-          }
-          if (p2) {
-            setT2Start(p2.startTime);
-            setT2Grace(p2.graceMinutes);
           }
           const delhi = ((data.data.branchProfiles || []) as TimingProfile[]).find((p) => p.id === "branch-delhi");
           if (delhi) {
@@ -311,19 +299,18 @@ export default function SettingsPage() {
         body: JSON.stringify({
           updates: {
             officeEndTime: endTime,
-            timingProfiles: [
-              {
-                id: "timing1",
-                label: "Timing 1",
-                startTime: t1Start,
-                graceMinutes: Number(t1Grace),
-                halfDayRules: {
-                  weeklyLateAllowance: Number(t1Allowance),
-                  ...(t1HardCutoff ? { hardCutoffTime: t1HardCutoff } : {}),
-                },
+            // One office timing for everyone: timing1 and timing2 are kept identical, since every role
+            // follows the same rule now (a branch below can still override it).
+            timingProfiles: (["timing1", "timing2"] as const).map((id) => ({
+              id,
+              label: id === "timing1" ? "Timing 1" : "Timing 2",
+              startTime: t1Start,
+              graceMinutes: Number(t1Grace),
+              halfDayRules: {
+                weeklyLateAllowance: Number(t1Allowance),
+                ...(t1HardCutoff ? { hardCutoffTime: t1HardCutoff } : {}),
               },
-              { id: "timing2", label: "Timing 2", startTime: t2Start, graceMinutes: Number(t2Grace) },
-            ],
+            })),
             branchTimingProfiles: {
               Delhi: {
                 id: "branch-delhi",
@@ -715,9 +702,6 @@ export default function SettingsPage() {
                             >
                               {role.isSystem ? "System" : "Custom"}
                             </span>
-                            <span className="text-[9px] font-bold px-2 py-0.5 rounded-full border bg-white border-slate-200 text-slate-600">
-                              {role.timingSlot === "timing1" ? "Timing 1" : "Timing 2"}
-                            </span>
                           </div>
                           <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
                             {role.description}
@@ -1050,19 +1034,10 @@ export default function SettingsPage() {
 
                 <div className="sm:col-span-3 space-y-1">
                   <label className="text-xs font-semibold text-slate-700">Attendance Timing</label>
-                  <select
-                    value={roleFormTiming}
-                    onChange={(e) => setRoleFormTiming(e.target.value as TimingSlotId)}
-                    className="w-full bg-slate-50 border border-slate-200 text-xs rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:bg-white focus:border-brand-600 font-medium"
-                  >
-                    <option value="timing1">
-                      Timing 1 · starts {t1Start}, late after {addMinutesToTime(t1Start, Number(t1Grace))}, automatic half days
-                    </option>
-                    <option value="timing2">
-                      Timing 2 · starts {t2Start}, late after {addMinutesToTime(t2Start, Number(t2Grace))}
-                    </option>
-                  </select>
-                  <p className="text-[10px] text-slate-500">Everyone in this role follows this timing, except Delhi branch staff, who follow the Delhi branch timing in Attendance Policy.</p>
+                  <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                    Office starts {t1Start}, late after {addMinutesToTime(t1Start, Number(t1Grace))} — the same for every role, set
+                    in Attendance Policy. Delhi branch staff follow the Delhi branch override there instead.
+                  </p>
                 </div>
               </div>
 
@@ -1231,12 +1206,11 @@ export default function SettingsPage() {
             </div>
 
             <form onSubmit={handleSavePolicy} className="space-y-4">
-              {/* Timing slots: each role is assigned to one of these in the Roles tab */}
+              {/* One office timing for everyone; a branch below can still override it. */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="rounded-xl border border-brand-500/30 bg-brand-500/5 p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <h4 className="text-xs font-bold text-white">Timing 1 · automatic half days</h4>
-                    <span className="text-[10px] text-brand-300 text-right">{rolesOnSlot("timing1")}</span>
+                    <h4 className="text-xs font-bold text-white">Office Timing · applies to everyone</h4>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
@@ -1287,44 +1261,12 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-700 bg-slate-900/40 p-4 space-y-3">
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <h4 className="text-xs font-bold text-white">Timing 2 · standard</h4>
-                    <span className="text-[10px] text-slate-400 text-right">{rolesOnSlot("timing2")}</span>
+                    <h4 className="text-xs font-bold text-white">Delhi branch override (optional)</h4>
+                    <span className="text-[10px] text-amber-300 text-right">Overrides the office timing above</span>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">Office Start (HH:MM)</label>
-                      <input
-                        type="time"
-                        disabled={!canEdit}
-                        value={t2Start}
-                        onChange={(e) => setT2Start(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-brand-500 disabled:opacity-60"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">Grace Period (Minutes)</label>
-                      <input
-                        type="number"
-                        disabled={!canEdit}
-                        value={t2Grace}
-                        onChange={(e) => setT2Grace(Number(e.target.value))}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-brand-500 disabled:opacity-60"
-                      />
-                      <span className="text-[10px] text-slate-500 mt-1 block">
-                        Late after {addMinutesToTime(t2Start, Number(t2Grace))}, no automatic half day
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="lg:col-span-2 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <h4 className="text-xs font-bold text-white">Delhi branch · applies to everyone in Delhi</h4>
-                    <span className="text-[10px] text-amber-300 text-right">Overrides the role timing above</span>
-                  </div>
-                  <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-slate-300 mb-1">Office Start (HH:MM)</label>
                       <input type="time" disabled={!canEdit} value={dStart} onChange={(e) => setDStart(e.target.value)}
