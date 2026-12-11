@@ -22,8 +22,9 @@ export interface ReminderTarget {
 /**
  * Active accounts that should get the "attendance not marked" mail for this scope.
  * `branchByEmployeeId` holds the employee-record branch (lowercase employee id key); it wins over the login's
- * branch, the same order the clock-in uses. Approved leave, holidays (All or the person's branch) and
- * people who already marked attendance are skipped.
+ * branch, the same order the clock-in uses. Approved leave, holidays (All or the person's branch),
+ * people who already marked attendance, and employees whose employment status is inactive
+ * (`inactiveEmployeeIds`) are skipped.
  */
 export function selectReminderTargets(input: {
   scope: ReminderScope;
@@ -35,8 +36,10 @@ export function selectReminderTargets(input: {
   leaves: Pick<LeaveRequest, "status" | "startDate" | "endDate" | "employeeId">[];
   markedEmployeeIds: Set<string>;
   branchByEmployeeId?: Map<string, string>;
+  /** Lowercase employee ids whose employment status counts as inactive (per isActiveEmployee's negation); those accounts are skipped. */
+  inactiveEmployeeIds?: Set<string>;
 }): ReminderTarget[] {
-  const { scope, today, accounts, roles, policy, holidays, leaves, markedEmployeeIds, branchByEmployeeId } = input;
+  const { scope, today, accounts, roles, policy, holidays, leaves, markedEmployeeIds, branchByEmployeeId, inactiveEmployeeIds } = input;
 
   const onLeave = new Set(
     leaves
@@ -51,6 +54,7 @@ export function selectReminderTargets(input: {
     if (account.status !== "Active" || !account.email) continue;
     const key = account.employeeId.toLowerCase();
     if (markedEmployeeIds.has(key) || onLeave.has(key)) continue;
+    if (inactiveEmployeeIds?.has(key)) continue;
 
     const branch = branchByEmployeeId?.get(key) || account.branch;
     if (holidayBranches.has(account.branch) || (branch && holidayBranches.has(branch as never))) continue;

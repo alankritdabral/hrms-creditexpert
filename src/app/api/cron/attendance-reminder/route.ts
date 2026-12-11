@@ -11,6 +11,7 @@ import {
 import { sendAttendanceReminderEmail, type AttendanceRuleReminder } from "@/lib/email";
 import { getISTDateString } from "@/lib/attendance/ist-time";
 import { parseReminderScope, selectReminderTargets } from "@/lib/attendance/reminder-targets";
+import { isActiveEmployee } from "@/lib/types";
 
 export const maxDuration = 60;
 
@@ -55,6 +56,9 @@ export async function GET(req: NextRequest) {
       markedEmployeeIds: new Set(records.filter((r) => r.status !== "Absent").map((r) => r.employeeId.toLowerCase())),
       branchByEmployeeId: new Map(
         employees.filter((e) => e.employment?.branch).map((e) => [e.employeeId.toLowerCase(), e.employment.branch as string])
+      ),
+      inactiveEmployeeIds: new Set(
+        employees.filter((e) => !isActiveEmployee(e)).map((e) => e.employeeId.toLowerCase())
       ),
     });
 
